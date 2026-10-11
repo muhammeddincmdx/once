@@ -34,15 +34,19 @@ COMMONS = "https://commons.wikimedia.org/w/api.php"
 WIKIDATA = "https://www.wikidata.org/w/api.php"
 NE = "https://raw.githubusercontent.com/nvkelso/natural-earth-vector/master/geojson/ne_10m_populated_places_simple.geojson"
 
-DECADES = [f"{d}s" for d in range(1840, 1970, 10)]
+DECADES = [f"{d}s" for d in range(1850, 1970, 10)]   # photographs of streets are rare before the 1850s
 MAX_CITIES = 25            # per run (about an hour)
 MAX_FILES_PER_CITY = 600
+PER_DECADE = 70            # an even spread over the decades instead of the oldest 600
 MIN_FILES = 25             # a city needs at least this many usable photos to get a page
 FREE = re.compile(r"^(public domain|pd\b|cc0|cc[- ]by(-sa)?([- ][\d.]+)?)", re.I)
 NOT_PHOTO = re.compile(r"\b(maps?|plans?|paintings?|drawings?|engravings?|etchings?|lithograph\w*|illustrations?|"
                        r"caricatures?|cartoons?|stamps?|coins?|banknotes?|medals?|documents?|newspapers?|posters?|"
                        r"manuscripts?|letters?|books?|covers?|logos?|coats? of arms|flags?|diagrams?|charts?|"
-                       r"advertisements?|tickets?|signatures?|sculptures?|statues?)\b", re.I)
+                       r"advertisements?|tickets?|signatures?|sculptures?|statues?|watercolou?rs?|aquarelles?|"
+                       r"gravures?|stiche?|kupferstich|stahlstich|holzstich|lithographie|zeichnung|gem[aä]lde|grabados?|"
+                       r"dibujos?|pinturas?|litograf[ií]as?|gravuras?|desenhos?|gravür|çizim|resim|plates?|tafel|"
+                       r"universum|book|buch|libro|livre|frontispiece|vignettes?|bookplates?|ex libris)\b", re.I)
 YEAR_SUB = re.compile(r"^Category:(1[89]\d\d) in (.+)$")
 PLACE_SUB = re.compile(r"^Category:(.+?) in the (1[89]\d0s)$")
 
@@ -169,7 +173,7 @@ def describe(files: list[dict]) -> list[dict]:
             if f.get("y") and not str(f["y"]).startswith(f["dec"][:3]):
                 f["dec"] = f"{str(f['y'])[:3]}0s"   # the file's own date wins over the category
             f.update({
-                "th": info["thumburl"], "w": info.get("thumbwidth"), "h": info.get("thumbheight"),
+                "th": info["thumburl"].split("?")[0], "w": info.get("thumbwidth"), "h": info.get("thumbheight"),
                 "lic": lic, "by": strip_html(m.get("Artist", {}).get("value"))[:80] or "Unknown",
                 "name": strip_html(m.get("ObjectName", {}).get("value"))[:120] or re.sub(r"\.\w+$", "", f["title"][5:])[:120],
                 "desc": desc[:200], "src": info.get("descriptionurl"),
@@ -179,6 +183,19 @@ def describe(files: list[dict]) -> list[dict]:
                 f["pin"] = "photo"
             keep.append(f)
     return keep
+
+
+def spread(photos: list[dict]) -> list[dict]:
+    """At most PER_DECADE per decade, placed photos first, so every era of the city shows up."""
+    by_dec: dict[str, list[dict]] = {}
+    for p in photos:
+        if p["dec"] in DECADES:
+            by_dec.setdefault(p["dec"], []).append(p)
+    out = []
+    for dec in sorted(by_dec):
+        group = sorted(by_dec[dec], key=lambda p: ("lat" not in p and not p.get("place"), p.get("y") or 0))
+        out += group[:PER_DECADE]
+    return out[:MAX_FILES_PER_CITY]
 
 
 def place_coords(places: set[str]) -> dict[str, tuple[float, float]]:
@@ -223,6 +240,26 @@ def near(a_lat, a_lon, b_lat, b_lon, km: float) -> bool:
     return abs(a_lat - b_lat) < km / 111 and abs(a_lon - b_lon) < km / 60
 
 
+def build_index() -> None:
+    """Small files the map needs up front: every pinned photo, and the named places for search."""
+    cities = json.loads((PUB / "cities.json").read_text("utf-8")) if (PUB / "cities.json").exists() else []
+    pins, places = [], {}
+    for ci, c in enumerate(cities):
+        path = PUB / "city" / f"{c['slug']}.json"
+        if not path.exists():
+            continue
+        for pi, p in enumerate(json.loads(path.read_text("utf-8"))):
+            if "lat" in p:
+                pins.append([p["lat"], p["lon"], ci, pi])
+            if p.get("place") and "lat" in p:
+                key = (p["place"], c["slug"])
+                e = places.setdefault(key, {"n": p["place"], "c": c["slug"], "lat": p["lat"], "lon": p["lon"], "k": 0})
+                e["k"] += 1
+    (PUB / "pins.json").write_text(json.dumps({"cities": [c["slug"] for c in cities], "pins": pins}, separators=(",", ":")), "utf-8")
+    (PUB / "places.json").write_text(json.dumps(sorted(places.values(), key=lambda e: -e["k"]), ensure_ascii=False, separators=(",", ":")), "utf-8")
+    print(f"index: {len(pins)} pins, {len(places)} named places", flush=True)
+
+
 def run() -> None:
     PUB.mkdir(parents=True, exist_ok=True)
     (PUB / "city").mkdir(exist_ok=True)
@@ -234,7 +271,7 @@ def run() -> None:
 
     for c in todo:
         raw = collect(c["name"])
-        photos = describe(raw)[:MAX_FILES_PER_CITY] if raw else []
+        photos = spread(describe(raw)) if raw else []
         if len(photos) < MIN_FILES:
             state["empty"].append(c["name"])
             print(f"  {c['name']}: {len(photos)} usable, skipped", flush=True)
@@ -265,3 +302,4 @@ def run() -> None:
 
 if __name__ == "__main__":
     run()
+    build_index()
