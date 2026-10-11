@@ -1,0 +1,10 @@
+/tiles/*
+  Cache-Control: public, max-age=2592000, immutable
+/data/*
+  Cache-Control: public, max-age=1800
+/vendor/*
+  Cache-Control: public, max-age=2592000
+/*.js
+  Cache-Control: no-cache
+/*.css
+  Cache-Control: no-cache

@@ -1,0 +1,3 @@
+User-agent: *
+Allow: /
+Sitemap: https://once.mdworks.dev/sitemap.xml

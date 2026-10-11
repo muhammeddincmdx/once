@@ -1,0 +1,354 @@
+/* Once: old photographs of the world's cities on a globe. Tap, search or start from where you are. */
+(() => {
+  'use strict';
+
+  const PAGE = 24;           // photos shown before "show more"
+  const NEAR_PIN_KM = 3;     // a tap this close to a photo opens the photos around it
+  const NEAR_CITY_KM = 200;  // otherwise the nearest city's gallery, if it is this close
+
+  const STR = {
+    en: {
+      search: 'Search a city or a landmark', near: 'Near me', layer: 'Photo layer', more: 'Show more', onMap: 'Show on map',
+      h1: 'What did this place look like a hundred years ago?',
+      lede: 'Tap anywhere on the globe. The dots are old photographs, from the 1850s to the 1960s. Search a city or a landmark, or start from where you are.',
+      count: (n, c, p) => `${n} photographs · ${c} cities · ${p} pinned to the street`,
+      all: 'All', photos: (n) => `${n} photo${n === 1 ? '' : 's'}`, city: 'City', place: 'Place', here: 'Here',
+      cityNote: 'These photos are from the city; most do not say exactly which street.',
+      nearest: (name, km) => `No old photos right here yet. The nearest are in ${name}, ${km} away.`,
+      go: 'Open', locating: 'Finding where you are…', noLocation: 'Your location is not available. Search a city instead.',
+      by: 'Photo', on: 'Wikimedia Commons', unknownYear: 'year unknown', around: (y) => `around ${y}`, kmAway: (km) => `${km} from your pin`,
+    },
+    tr: {
+      search: 'Şehir ya da yer ara', near: 'Yakınımda', layer: 'Fotoğraf katmanı', more: 'Daha fazla', onMap: 'Haritada göster',
+      h1: 'Burası yüz yıl önce nasıl görünüyordu?',
+      lede: "Dünyada herhangi bir yere dokun. Noktalar 1850'lerden 1960'lara eski fotoğraflar. Bir şehir ya da yer ara, ya da bulunduğun yerden başla.",
+      count: (n, c, p) => `${n} fotoğraf · ${c} şehir · ${p} tanesi sokağına iğnelenmiş`,
+      all: 'Tümü', photos: (n) => `${n} fotoğraf`, city: 'Şehir', place: 'Yer', here: 'Burası',
+      cityNote: 'Bu fotoğraflar şehre ait; çoğunda hangi sokak olduğu yazmıyor.',
+      nearest: (name, km) => `Burada henüz eski fotoğraf yok. En yakını ${name}, ${km} uzakta.`,
+      go: 'Aç', locating: 'Konumun bulunuyor…', noLocation: 'Konumuna ulaşılamadı. Onun yerine bir şehir ara.',
+      by: 'Fotoğraf', on: 'Wikimedia Commons', unknownYear: 'yılı bilinmiyor', around: (y) => `${y} civarı`, kmAway: (km) => `iğnenden ${km} uzakta`,
+    },
+  };
+
+  const $ = (id) => document.getElementById(id);
+  const store = {
+    get(k) { try { return JSON.parse(localStorage.getItem(k)); } catch { return null; } },
+    set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* private mode */ } },
+  };
+  let lang = store.get('once-lang') || ((navigator.language || '').toLowerCase().startsWith('tr') ? 'tr' : 'en');
+  const t = (k, ...a) => { const v = STR[lang][k] ?? STR.en[k]; return typeof v === 'function' ? v(...a) : v; };
+  const fmtN = (n) => n.toLocaleString(lang === 'tr' ? 'tr-TR' : 'en-US');
+  const fmtKm = (d) => (d < 1 ? `${Math.round(d * 1000)} m` : `${fmtN(Math.round(d))} km`);
+  const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const fold = (s) => String(s).toLocaleLowerCase('tr').normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/ı/g, 'i');
+  function km(aLat, aLon, bLat, bLon) {
+    const r = Math.PI / 180, dp = (bLat - aLat) * r, dl = (bLon - aLon) * r;
+    const h = Math.sin(dp / 2) ** 2 + Math.cos(aLat * r) * Math.cos(bLat * r) * Math.sin(dl / 2) ** 2;
+    return 6371 * 2 * Math.asin(Math.min(1, Math.sqrt(h)));
+  }
+
+  /* ---------- data ---------- */
+  let cities = [];
+  let pins = { cities: [], pins: [] };
+  let places = null;
+  const cityFiles = new Map();
+  const cityData = (slug) => {
+    if (!cityFiles.has(slug)) cityFiles.set(slug, fetch(`/data/city/${slug}.json`).then((r) => r.json()));
+    return cityFiles.get(slug);
+  };
+  const loadPlaces = () => places || fetch('/data/places.json').then((r) => r.json()).then((d) => { places = d; return d; }).catch(() => (places = []));
+  const bySlug = (s) => cities.find((c) => c.slug === s);
+
+  /* ---------- map ---------- */
+  const mobile = matchMedia('(max-width: 760px)').matches;
+  // street-level base map from OpenFreeMap (OpenStreetMap data, free, no key); our layers go on top
+  const map = new maplibregl.Map({
+    container: 'map',
+    style: 'https://tiles.openfreemap.org/styles/liberty',
+    center: [20, 30],
+    zoom: mobile ? 0.9 : 1.7,
+    minZoom: 0,
+    maxZoom: 18,
+    attributionControl: false,
+  });
+  const EMPTY = { type: 'FeatureCollection', features: [] };
+  map.on('style.load', () => {
+    map.setProjection({ type: 'globe' });
+    map.addSource('cities', { type: 'geojson', data: EMPTY });
+    map.addSource('pins', { type: 'geojson', data: EMPTY, cluster: true, clusterRadius: 28, clusterMaxZoom: 15 });
+    map.addSource('focus', { type: 'geojson', data: EMPTY });
+    map.addLayer({ id: 'city-dots', type: 'circle', source: 'cities', maxzoom: 9,
+      paint: { 'circle-color': '#d9a54a', 'circle-opacity': 0.9, 'circle-stroke-color': '#1b1713', 'circle-stroke-width': 1.5,
+        'circle-radius': ['interpolate', ['linear'], ['get', 'n'], 25, 5, 600, 13] } });
+    map.addLayer({ id: 'clusters', type: 'circle', source: 'pins', filter: ['has', 'point_count'], minzoom: 7,
+      paint: { 'circle-color': '#1b1713', 'circle-opacity': 0.9, 'circle-stroke-color': '#e8b25a', 'circle-stroke-width': 2,
+        'circle-radius': ['step', ['get', 'point_count'], 8, 5, 11, 20, 15] } });
+    map.addLayer({ id: 'pin', type: 'circle', source: 'pins', filter: ['!', ['has', 'point_count']], minzoom: 7,
+      paint: { 'circle-color': '#e8b25a', 'circle-radius': 6, 'circle-stroke-color': '#1b1713', 'circle-stroke-width': 2 } });
+    map.addLayer({ id: 'focus', type: 'circle', source: 'focus',
+      paint: { 'circle-color': 'rgba(0,0,0,0)', 'circle-radius': 14, 'circle-stroke-color': '#1b1713', 'circle-stroke-width': 3 } });
+    styleReady = true;
+    if (pending) { pending(); pending = null; }
+  });
+  let styleReady = false, pending = null;
+  map.touchZoomRotate.disableRotation();
+  map.dragRotate.disable();
+
+  const LAYERS = ['city-dots', 'clusters', 'pin'];
+  function setLayer(on) { LAYERS.forEach((l) => map.getLayer(l) && map.setLayoutProperty(l, 'visibility', on ? 'visible' : 'none')); }
+  function focusAt(lat, lon) {
+    const src = map.getSource('focus');
+    if (src) src.setData(lat == null ? { type: 'FeatureCollection', features: [] } : { type: 'Feature', geometry: { type: 'Point', coordinates: [lon, lat] } });
+  }
+
+  async function loadData() {
+    [cities, pins] = await Promise.all([
+      fetch('/data/cities.json').then((r) => r.json()).catch(() => []),
+      fetch('/data/pins.json').then((r) => r.json()).catch(() => ({ cities: [], pins: [] })),
+    ]);
+    const n = cities.reduce((s, c) => s + c.n, 0);
+    $('count').textContent = t('count', fmtN(n), fmtN(cities.length), fmtN(pins.pins.length));
+    const put = () => {
+      map.getSource('cities').setData({ type: 'FeatureCollection', features: cities.map((c) => ({ type: 'Feature', properties: { slug: c.slug, n: c.n }, geometry: { type: 'Point', coordinates: [c.lon, c.lat] } })) });
+      map.getSource('pins').setData({ type: 'FeatureCollection', features: pins.pins.map(([lat, lon, ci, pi]) => ({ type: 'Feature', properties: { c: pins.cities[ci], i: pi }, geometry: { type: 'Point', coordinates: [lon, lat] } })) });
+    };
+    if (styleReady) put(); else pending = put;
+    route();
+  }
+
+  /* ---------- panel ---------- */
+  let view = null;   // { items: [{slug, i, p}], dec: 'all', shown }
+  function openPanel({ kicker, title, sub, items, note }) {
+    view = { items, dec: 'all', shown: PAGE };
+    $('intro').hidden = true;
+    $('p-kicker').textContent = kicker || '';
+    $('p-title').textContent = title;
+    $('p-sub').textContent = sub || t('photos', items.length);
+    $('p-note').hidden = !note;
+    $('p-note').textContent = note || '';
+    const counts = {};
+    items.forEach((x) => { counts[x.p.dec] = (counts[x.p.dec] || 0) + 1; });
+    const decs = Object.keys(counts).sort();
+    $('decades').innerHTML = `<button data-dec="all" class="on">${esc(t('all'))} <small>${items.length}</small></button>` +
+      decs.map((d) => `<button data-dec="${d}">${d} <small>${counts[d]}</small></button>`).join('');
+    $('decades').hidden = decs.length < 2;
+    $('panel').hidden = false;
+    $('grid').scrollTop = 0;
+    renderGrid();
+  }
+  const filtered = () => (view.dec === 'all' ? view.items : view.items.filter((x) => x.p.dec === view.dec));
+  function renderGrid() {
+    const list = filtered();
+    $('grid').innerHTML = list.slice(0, view.shown).map((x, k) => {
+      const yr = x.p.y ? x.p.y : x.p.dec;
+      return `<button data-k="${k}"><img loading="lazy" src="${esc(thumb(x.p.th, 330))}" alt="${esc(x.p.name)}" /><span><b>${esc(yr)}</b>${esc(x.p.place || x.p.name)}</span></button>`;
+    }).join('');
+    $('more').hidden = list.length <= view.shown;
+  }
+  // Commons serves any width from the same path; ask for a small one in the grid
+  const thumb = (url, w) => url.replace(/\/(\d+)px-([^/]+)$/, `/${w}px-$2`);   // w must be a width Commons serves (330, 500, 960…)
+  function closePanel() { $('panel').hidden = true; focusAt(null); view = null; history.replaceState(null, '', location.pathname); }
+
+  async function openCity(slug, note) {
+    const c = bySlug(slug);
+    if (!c) return;
+    const data = await cityData(slug);
+    openPanel({ kicker: t('city'), title: c.name, items: data.map((p, i) => ({ slug, i, p })), note: note || t('cityNote') });
+    history.replaceState(null, '', `#c=${slug}`);
+    mdHit('city');
+  }
+
+  // all photos within radius of a point, nearest first
+  async function photosNear(lat, lon, radiusKm) {
+    const hits = pins.pins.map(([a, b, ci, pi]) => ({ d: km(lat, lon, a, b), slug: pins.cities[ci], i: pi }))
+      .filter((x) => x.d <= radiusKm).sort((a, b) => a.d - b.d);
+    const out = [];
+    for (const h of hits) {
+      const data = await cityData(h.slug);
+      out.push({ slug: h.slug, i: h.i, p: data[h.i], d: h.d });
+    }
+    return out;
+  }
+
+  async function openAround(lat, lon, title) {
+    const nearest = pins.pins.reduce((best, [a, b]) => Math.min(best, km(lat, lon, a, b)), Infinity);
+    if (nearest <= NEAR_PIN_KM) {
+      // everything within a short walk of the nearest photo
+      const items = await photosNear(lat, lon, Math.max(0.35, nearest + 0.35));
+      const named = items.find((x) => x.p.place);
+      openPanel({ kicker: t('place'), title: title || (named ? named.p.place : t('here')), items, sub: t('photos', items.length) });
+      focusAt(lat, lon);
+      history.replaceState(null, '', `#at=${lat.toFixed(5)},${lon.toFixed(5)}`);
+      mdHit('place');
+      return;
+    }
+    let best = null;
+    for (const c of cities) {
+      const d = km(lat, lon, c.lat, c.lon);
+      if (!best || d < best.d) best = { c, d };
+    }
+    if (!best) return;
+    if (best.d <= NEAR_CITY_KM) {
+      await openCity(best.c.slug, best.d > 15 ? t('kmAway', fmtKm(best.d)) + '. ' + t('cityNote') : null);
+      return;
+    }
+    toast(t('nearest', best.c.name, fmtKm(best.d)), 5000, () => fly(best.c.lat, best.c.lon, 10).then(() => openCity(best.c.slug)));
+  }
+
+  function fly(lat, lon, zoom) {
+    return new Promise((res) => {
+      map.flyTo({ center: [lon, lat], zoom, duration: 1600, padding: mobile ? { bottom: innerHeight * 0.55 } : { right: 460 } });
+      map.once('moveend', res);
+    });
+  }
+
+  /* ---------- clicks on the map ---------- */
+  map.on('click', async (e) => {
+    const box = [[e.point.x - 10, e.point.y - 10], [e.point.x + 10, e.point.y + 10]];
+    const hits = map.queryRenderedFeatures(box, { layers: LAYERS.filter((l) => map.getLayer(l)) });
+    const cluster = hits.find((f) => f.layer.id === 'clusters');
+    const pin = hits.find((f) => f.layer.id === 'pin');
+    const dot = hits.find((f) => f.layer.id === 'city-dots');
+    if (pin || cluster) {
+      const [lon, lat] = (pin || cluster).geometry.coordinates;
+      await openAround(lat, lon);
+      return;
+    }
+    if (dot) {
+      const c = bySlug(dot.properties.slug);
+      if (map.getZoom() < 6) await fly(c.lat, c.lon, 12);
+      await openCity(c.slug);
+      return;
+    }
+    await openAround(e.lngLat.lat, ((e.lngLat.lng + 540) % 360) - 180);
+  });
+  map.on('mouseenter', 'pin', () => { map.getCanvas().style.cursor = 'zoom-in'; });
+  map.on('mouseleave', 'pin', () => { map.getCanvas().style.cursor = ''; });
+
+  /* ---------- search ---------- */
+  let sel = -1, results = [];
+  async function search(q) {
+    const f = fold(q.trim());
+    if (f.length < 2) { $('hits').hidden = true; results = []; return; }
+    await loadPlaces();
+    const cityHits = cities.filter((c) => fold(c.name).includes(f)).map((c) => ({ kind: 'city', name: c.name, sub: t('photos', c.n), c, score: fold(c.name).startsWith(f) ? 0 : 1 }));
+    const placeHits = (places || []).filter((p) => fold(p.n).includes(f)).map((p) => ({ kind: 'place', name: p.n, sub: (bySlug(p.c) || {}).name || '', p, score: fold(p.n).startsWith(f) ? 2 : 3 }));
+    results = [...cityHits, ...placeHits].sort((a, b) => a.score - b.score).slice(0, 8);
+    sel = -1;
+    $('hits').innerHTML = results.map((r, k) => `<li role="option" data-k="${k}"><span>${esc(r.name)}</span><small>${esc(r.sub)}</small></li>`).join('');
+    $('hits').hidden = !results.length;
+  }
+  async function choose(r) {
+    $('hits').hidden = true;
+    $('q').blur();
+    if (!r) return;
+    if (r.kind === 'city') { await fly(r.c.lat, r.c.lon, 12); await openCity(r.c.slug); return; }
+    await fly(r.p.lat, r.p.lon, 15);
+    const data = await cityData(r.p.c);
+    const items = data.map((p, i) => ({ slug: r.p.c, i, p })).filter((x) => x.p.place === r.p.n);
+    openPanel({ kicker: t('place'), title: r.p.n, items, sub: `${(bySlug(r.p.c) || {}).name || ''} · ${t('photos', items.length)}` });
+    focusAt(r.p.lat, r.p.lon);
+    mdHit('search');
+  }
+  $('q').addEventListener('input', (e) => search(e.target.value));
+  $('q').addEventListener('keydown', (e) => {
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      e.preventDefault();
+      sel = Math.max(0, Math.min(results.length - 1, sel + (e.key === 'ArrowDown' ? 1 : -1)));
+      [...$('hits').children].forEach((li, k) => li.setAttribute('aria-selected', k === sel));
+    } else if (e.key === 'Enter') { choose(results[Math.max(sel, 0)]); } else if (e.key === 'Escape') { $('hits').hidden = true; }
+  });
+  $('hits').addEventListener('click', (e) => { const li = e.target.closest('li'); if (li) choose(results[+li.dataset.k]); });
+  document.addEventListener('click', (e) => { if (!e.target.closest('.search')) $('hits').hidden = true; });
+
+  /* ---------- near me ---------- */
+  $('locate').addEventListener('click', () => {
+    if (!navigator.geolocation) { toast(t('noLocation')); return; }
+    toast(t('locating'), 8000);
+    navigator.geolocation.getCurrentPosition(async (pos) => {
+      const { latitude: lat, longitude: lon } = pos.coords;
+      $('toast').hidden = true;
+      await fly(lat, lon, 13);
+      await openAround(lat, lon);
+      mdHit('near');
+    }, () => toast(t('noLocation')), { enableHighAccuracy: false, timeout: 10000, maximumAge: 600000 });
+  });
+
+  /* ---------- one photo ---------- */
+  let vk = 0;
+  function openViewer(k) {
+    const list = filtered();
+    vk = (k + list.length) % list.length;
+    const x = list[vk], p = x.p, c = bySlug(x.slug);
+    $('v-img').src = p.th;
+    $('v-img').alt = p.name;
+    $('v-title').textContent = p.name;
+    const when = p.y ? String(p.y) : t('around', p.dec);
+    $('v-meta').textContent = [when, p.place, c && c.name].filter(Boolean).join(' · ');
+    $('v-desc').textContent = p.desc && p.desc !== p.name ? p.desc : '';
+    $('v-credit').innerHTML = `${esc(t('by'))}: ${esc(p.by)} · ${esc(p.lic)} · <a href="${esc(p.src)}" target="_blank" rel="noopener">${esc(t('on'))}</a>`;
+    $('v-map').hidden = !('lat' in p);
+    $('viewer').hidden = false;
+    mdHit('photo');
+  }
+  $('grid').addEventListener('click', (e) => { const b = e.target.closest('button[data-k]'); if (b) openViewer(+b.dataset.k); });
+  $('v-prev').addEventListener('click', () => openViewer(vk - 1));
+  $('v-next').addEventListener('click', () => openViewer(vk + 1));
+  $('v-close').addEventListener('click', () => { $('viewer').hidden = true; });
+  $('v-map').addEventListener('click', () => {
+    const p = filtered()[vk].p;
+    $('viewer').hidden = true;
+    fly(p.lat, p.lon, 16);
+    focusAt(p.lat, p.lon);
+  });
+  document.addEventListener('keydown', (e) => {
+    if ($('viewer').hidden) { if (e.key === 'Escape' && !$('panel').hidden) closePanel(); return; }
+    if (e.key === 'Escape') $('viewer').hidden = true;
+    if (e.key === 'ArrowLeft') openViewer(vk - 1);
+    if (e.key === 'ArrowRight') openViewer(vk + 1);
+  });
+
+  $('decades').addEventListener('click', (e) => {
+    const b = e.target.closest('button[data-dec]'); if (!b || !view) return;
+    view.dec = b.dataset.dec; view.shown = PAGE;
+    [...$('decades').children].forEach((x) => x.classList.toggle('on', x === b));
+    $('grid').scrollTop = 0;
+    renderGrid();
+  });
+  $('more').addEventListener('click', () => { view.shown += PAGE; renderGrid(); });
+  $('p-close').addEventListener('click', closePanel);
+  $('layer').addEventListener('change', (e) => setLayer(e.target.checked));
+
+  /* ---------- small things ---------- */
+  function toast(msg, ms = 3500, action) {
+    const el = $('toast');
+    el.innerHTML = esc(msg) + (action ? ` <button class="chip" id="toast-go">${esc(t('go'))}</button>` : '');
+    el.hidden = false;
+    if (action) $('toast-go').addEventListener('click', () => { el.hidden = true; action(); });
+    clearTimeout(toast.t);
+    toast.t = setTimeout(() => { el.hidden = true; }, ms);
+  }
+  function applyLang() {
+    document.documentElement.lang = lang;
+    document.querySelectorAll('[data-t]').forEach((el) => { el.textContent = t(el.dataset.t); });
+    $('q').placeholder = t('search');
+    $('q').setAttribute('aria-label', t('search'));
+    document.querySelectorAll('[data-lang]').forEach((b) => b.classList.toggle('on', b.dataset.lang === lang));
+    if (cities.length) $('count').textContent = t('count', fmtN(cities.reduce((s, c) => s + c.n, 0)), fmtN(cities.length), fmtN(pins.pins.length));
+  }
+  document.querySelectorAll('[data-lang]').forEach((b) => b.addEventListener('click', () => { lang = b.dataset.lang; store.set('once-lang', lang); applyLang(); }));
+
+  // shared links: #c=istanbul or #at=41.0086,28.9802
+  async function route() {
+    const h = location.hash.slice(1);
+    const c = h.match(/^c=([a-z0-9-]+)$/);
+    const at = h.match(/^at=(-?[\d.]+),(-?[\d.]+)$/);
+    if (c && bySlug(c[1])) { const x = bySlug(c[1]); await fly(x.lat, x.lon, 12); await openCity(x.slug); }
+    else if (at) { await fly(+at[1], +at[2], 15); await openAround(+at[1], +at[2]); }
+  }
+
+  applyLang();
+  loadData();
+  window.__once = { map, get view() { return view; }, openAround, openCity };
+})();
