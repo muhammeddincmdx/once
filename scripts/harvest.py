@@ -1,0 +1,267 @@
+"""Collect freely licensed old photographs of cities from Wikimedia Commons.
+
+Only files whose licence is public domain, CC0, CC BY or CC BY-SA are kept; each keeps its
+author, licence and a link back to its Commons page, which the site always shows.
+
+Where a photo is:
+- its own coordinates, if it has them;
+- else the place in its sub-category ("Hagia Sophia in the 1910s" -> Hagia Sophia), whose
+  coordinates come from the Wikidata item linked to "Category:Hagia Sophia";
+- else only the city: it shows in the city's gallery but not as a pin on the map.
+
+Incremental: each run handles up to MAX_CITIES cities that are not done yet, so the nightly
+job always finishes and the rest follows on later runs.
+
+    python scripts/harvest.py
+"""
+
+from __future__ import annotations
+
+import json
+import re
+import time
+import unicodedata
+import urllib.parse
+import urllib.request
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+CACHE = ROOT / "cache"
+PUB = ROOT / "public" / "data"
+STATE = ROOT / "data" / "state.json"
+UA = {"User-Agent": "once.mdworks.dev/1.0 (old photos of cities; https://mdworks.dev/contact)"}
+COMMONS = "https://commons.wikimedia.org/w/api.php"
+WIKIDATA = "https://www.wikidata.org/w/api.php"
+NE = "https://raw.githubusercontent.com/nvkelso/natural-earth-vector/master/geojson/ne_10m_populated_places_simple.geojson"
+
+DECADES = [f"{d}s" for d in range(1840, 1970, 10)]
+MAX_CITIES = 25            # per run (about an hour)
+MAX_FILES_PER_CITY = 600
+MIN_FILES = 25             # a city needs at least this many usable photos to get a page
+FREE = re.compile(r"^(public domain|pd\b|cc0|cc[- ]by(-sa)?([- ][\d.]+)?)", re.I)
+NOT_PHOTO = re.compile(r"\b(maps?|plans?|paintings?|drawings?|engravings?|etchings?|lithograph\w*|illustrations?|"
+                       r"caricatures?|cartoons?|stamps?|coins?|banknotes?|medals?|documents?|newspapers?|posters?|"
+                       r"manuscripts?|letters?|books?|covers?|logos?|coats? of arms|flags?|diagrams?|charts?|"
+                       r"advertisements?|tickets?|signatures?|sculptures?|statues?)\b", re.I)
+YEAR_SUB = re.compile(r"^Category:(1[89]\d\d) in (.+)$")
+PLACE_SUB = re.compile(r"^Category:(.+?) in the (1[89]\d0s)$")
+
+
+def call(base: str, **params) -> dict:
+    # maxlag keeps us polite on Commons; Wikidata's lag is often above it for long stretches
+    extra = {"maxlag": "5"} if base == COMMONS else {}
+    url = base + "?" + urllib.parse.urlencode({"format": "json", **extra, **params})
+    for attempt in range(4):
+        try:
+            d = json.loads(urllib.request.urlopen(urllib.request.Request(url, headers=UA), timeout=60).read())
+            if d.get("error", {}).get("code") == "maxlag":
+                time.sleep(5)
+                continue
+            return d
+        except Exception:
+            time.sleep(3 * (attempt + 1))
+    return {}
+
+
+def members(cat: str, kind: str, limit: int = 2000) -> list[dict]:
+    out, cont = [], {}
+    while len(out) < limit:
+        d = call(COMMONS, action="query", list="categorymembers", cmtitle=cat, cmtype=kind, cmlimit="500", **cont)
+        out += d.get("query", {}).get("categorymembers", [])
+        if "continue" not in d:
+            break
+        cont = d["continue"]
+    return out
+
+
+def slug(s: str) -> str:
+    s = unicodedata.normalize("NFKD", s).encode("ascii", "ignore").decode()
+    return re.sub(r"[^a-z0-9]+", "-", s.lower()).strip("-")
+
+
+def strip_html(s: str) -> str:
+    return re.sub(r"\s+", " ", re.sub(r"<[^>]+>", "", s or "")).strip()
+
+
+def cities() -> list[dict]:
+    path = CACHE / "places.geojson"
+    if not path.exists():
+        CACHE.mkdir(exist_ok=True)
+        path.write_bytes(urllib.request.urlopen(urllib.request.Request(NE, headers=UA), timeout=120).read())
+    places = [f["properties"] for f in json.loads(path.read_text("utf-8"))["features"]]
+    places = [p for p in places if (p.get("pop_max") or 0) >= 250_000 or p.get("adm0cap")]
+    places.sort(key=lambda p: -(p.get("pop_max") or 0))
+    out, seen = [], set()
+    for p in places:
+        for name in dict.fromkeys([p["name"], p.get("nameascii") or p["name"]]):
+            if name not in seen:
+                seen.add(name)
+                out.append({"name": name, "lat": p["latitude"], "lon": p["longitude"], "cc": p.get("iso_a2") or ""})
+                break
+    return out
+
+
+def decade_categories(city: str) -> list[str]:
+    """The '<City> in the 1910s' / '1910s photographs of <City>' categories that exist and have content."""
+    titles = [f"Category:{city} in the {d}" for d in DECADES] + [f"Category:{d} photographs of {city}" for d in DECADES]
+    found = []
+    for i in range(0, len(titles), 50):
+        d = call(COMMONS, action="query", prop="categoryinfo", titles="|".join(titles[i:i + 50]))
+        for p in d.get("query", {}).get("pages", {}).values():
+            if p.get("categoryinfo", {}).get("size", 0) > 0:
+                found.append(p["title"])
+    return found
+
+
+def collect(city: str) -> list[dict]:
+    """Files from the decade categories and one level of their sub-categories, with what they tell us."""
+    files: dict[str, dict] = {}
+    for cat in decade_categories(city):
+        dec = re.search(r"(1[89]\d0s)", cat).group(1)
+        queue = [(cat, {"dec": dec})]
+        for sub in members(cat, "subcat", 300):
+            t = sub["title"]
+            if NOT_PHOTO.search(t):
+                continue
+            m = YEAR_SUB.match(t)
+            if m:
+                queue.append((t, {"dec": dec, "y": int(m.group(1))}))
+                continue
+            m = PLACE_SUB.match(t)
+            if m and m.group(1) not in (city,):
+                queue.append((t, {"dec": dec, "place": m.group(1)}))
+        for c, info in queue:
+            for f in members(c, "file", 600):
+                t = f["title"]
+                if not re.search(r"\.(jpe?g|tiff?|png)$", t, re.I) or NOT_PHOTO.search(t):
+                    continue
+                cur = files.setdefault(t, {"title": t, "pageid": f["pageid"], "dec": info["dec"]})
+                for k in ("y", "place"):
+                    if k in info and k not in cur:
+                        cur[k] = info[k]
+            if len(files) >= MAX_FILES_PER_CITY * 2:
+                break
+    return list(files.values())
+
+
+def describe(files: list[dict]) -> list[dict]:
+    """Licence, author, date, size, thumbnail and own coordinates; drops anything not freely licensed."""
+    keep = []
+    for i in range(0, len(files), 50):
+        batch = {f["title"]: f for f in files[i:i + 50]}
+        d = call(COMMONS, action="query", titles="|".join(batch), prop="imageinfo|coordinates", iiprop="url|size|mime|extmetadata",
+                 iiurlwidth="900", iiextmetadatafilter="LicenseShortName|Artist|DateTimeOriginal|ImageDescription|ObjectName",
+                 colimit="max")
+        for p in d.get("query", {}).get("pages", {}).values():
+            f = batch.get(p.get("title"))
+            info = (p.get("imageinfo") or [{}])[0]
+            if not f or not info.get("thumburl"):
+                continue
+            m = info.get("extmetadata", {})
+            lic = strip_html(m.get("LicenseShortName", {}).get("value"))
+            desc = strip_html(m.get("ImageDescription", {}).get("value"))
+            if not FREE.match(lic) or info.get("width", 0) < 500 or NOT_PHOTO.search(desc[:200]):
+                continue
+            when = strip_html(m.get("DateTimeOriginal", {}).get("value"))
+            y = re.search(r"\b(18[3-9]\d|19[0-6]\d)\b", when)
+            if y and "y" not in f:
+                f["y"] = int(y.group(1))
+            if f.get("y") and not str(f["y"]).startswith(f["dec"][:3]):
+                f["dec"] = f"{str(f['y'])[:3]}0s"   # the file's own date wins over the category
+            f.update({
+                "th": info["thumburl"], "w": info.get("thumbwidth"), "h": info.get("thumbheight"),
+                "lic": lic, "by": strip_html(m.get("Artist", {}).get("value"))[:80] or "Unknown",
+                "name": strip_html(m.get("ObjectName", {}).get("value"))[:120] or re.sub(r"\.\w+$", "", f["title"][5:])[:120],
+                "desc": desc[:200], "src": info.get("descriptionurl"),
+            })
+            if p.get("coordinates"):
+                f["lat"], f["lon"] = round(p["coordinates"][0]["lat"], 6), round(p["coordinates"][0]["lon"], 6)
+                f["pin"] = "photo"
+            keep.append(f)
+    return keep
+
+
+def place_coords(places: set[str]) -> dict[str, tuple[float, float]]:
+    """Coordinates for 'Hagia Sophia' via Category:Hagia Sophia -> its Wikidata item -> P625."""
+    items: dict[str, str] = {}
+    names = sorted(places)
+    for i in range(0, len(names), 50):
+        d = call(COMMONS, action="query", prop="pageprops", ppprop="wikibase_item",
+                 titles="|".join(f"Category:{n}" for n in names[i:i + 50]))
+        for p in d.get("query", {}).get("pages", {}).values():
+            q = p.get("pageprops", {}).get("wikibase_item")
+            if q:
+                items[p["title"][9:]] = q
+    def lookup(qids: list[str]) -> tuple[dict[str, tuple[float, float]], dict[str, str]]:
+        """P625 for each item; for category items, their 'category's main topic' (P301) to follow."""
+        found, topic = {}, {}
+        for i in range(0, len(qids), 50):
+            d = call(WIKIDATA, action="wbgetentities", ids="|".join(qids[i:i + 50]), props="claims")
+            for q, e in d.get("entities", {}).items():
+                claims = e.get("claims", {})
+                c = (claims.get("P625") or [{}])[0].get("mainsnak", {}).get("datavalue", {}).get("value")
+                if c and "latitude" in c:
+                    found[q] = (round(c["latitude"], 6), round(c["longitude"], 6))
+                t = (claims.get("P301") or [{}])[0].get("mainsnak", {}).get("datavalue", {}).get("value", {})
+                if not c and isinstance(t, dict) and t.get("id"):
+                    topic[q] = t["id"]
+        return found, topic
+
+    # Commons categories usually link to a "Wikimedia category" item; its main topic holds the coordinates
+    by_q, topic = lookup(sorted(set(items.values())))
+    more, _ = lookup(sorted(set(topic.values())))
+    coords: dict[str, tuple[float, float]] = {}
+    for name, q in items.items():
+        if q in by_q:
+            coords[name] = by_q[q]
+        elif topic.get(q) in more:
+            coords[name] = more[topic[q]]
+    return coords
+
+
+def near(a_lat, a_lon, b_lat, b_lon, km: float) -> bool:
+    return abs(a_lat - b_lat) < km / 111 and abs(a_lon - b_lon) < km / 60
+
+
+def run() -> None:
+    PUB.mkdir(parents=True, exist_ok=True)
+    (PUB / "city").mkdir(exist_ok=True)
+    STATE.parent.mkdir(exist_ok=True)
+    state = json.loads(STATE.read_text("utf-8")) if STATE.exists() else {"done": [], "empty": []}
+    index = {c["slug"]: c for c in json.loads((PUB / "cities.json").read_text("utf-8"))} if (PUB / "cities.json").exists() else {}
+    todo = [c for c in cities() if c["name"] not in state["done"] and c["name"] not in state["empty"]][:MAX_CITIES]
+    print(f"{len(state['done'])} cities done, {len(state['empty'])} without photos, this run: {len(todo)}", flush=True)
+
+    for c in todo:
+        raw = collect(c["name"])
+        photos = describe(raw)[:MAX_FILES_PER_CITY] if raw else []
+        if len(photos) < MIN_FILES:
+            state["empty"].append(c["name"])
+            print(f"  {c['name']}: {len(photos)} usable, skipped", flush=True)
+            STATE.write_text(json.dumps(state, ensure_ascii=False), "utf-8")
+            continue
+        coords = place_coords({p["place"] for p in photos if p.get("place") and "lat" not in p})
+        for p in photos:
+            if "lat" not in p and p.get("place") in coords:
+                p["lat"], p["lon"] = coords[p["place"]]
+                p["pin"] = "place"
+            # a pin far outside the city is a mistake in the data; keep the photo, drop the pin
+            if "lat" in p and not near(p["lat"], p["lon"], c["lat"], c["lon"], 60):
+                for k in ("lat", "lon", "pin"):
+                    p.pop(k, None)
+        photos.sort(key=lambda p: (p["dec"], p.get("y") or 0))
+        s = slug(c["name"])
+        out = [{k: p[k] for k in ("title", "th", "w", "h", "dec", "y", "place", "lat", "lon", "pin", "lic", "by", "name", "desc", "src") if k in p}
+               for p in photos]
+        (PUB / "city" / f"{s}.json").write_text(json.dumps(out, ensure_ascii=False, separators=(",", ":")), "utf-8")
+        decs = sorted({p["dec"] for p in photos})
+        index[s] = {"slug": s, "name": c["name"], "cc": c["cc"], "lat": c["lat"], "lon": c["lon"], "n": len(photos),
+                    "pins": sum(1 for p in photos if "lat" in p), "from": decs[0], "to": decs[-1]}
+        state["done"].append(c["name"])
+        print(f"  {c['name']}: {len(photos)} photos, {index[s]['pins']} with a pin, {decs[0]}-{decs[-1]}", flush=True)
+        (PUB / "cities.json").write_text(json.dumps(sorted(index.values(), key=lambda x: -x["n"]), ensure_ascii=False, separators=(",", ":")), "utf-8")
+        STATE.write_text(json.dumps(state, ensure_ascii=False), "utf-8")
+
+
+if __name__ == "__main__":
+    run()
