@@ -47,6 +47,11 @@ NOT_PHOTO = re.compile(r"\b(maps?|plans?|paintings?|drawings?|engravings?|etchin
                        r"gravures?|stiche?|kupferstich|stahlstich|holzstich|lithographie|zeichnung|gem[aä]lde|grabados?|"
                        r"dibujos?|pinturas?|litograf[ií]as?|gravuras?|desenhos?|gravür|çizim|resim|plates?|tafel|"
                        r"universum|book|buch|libro|livre|frontispiece|vignettes?|bookplates?|ex libris)\b", re.I)
+# a file counts as a photograph only if one of its (visible) categories says so
+PHOTO_CAT = re.compile(r"photograph|photos|albumen|daguerreotyp|ambrotyp|tintype|glass plate|negatives?|"
+                       r"stereo(card|graph|view)|photochrom|postcards?|fotograf|fotoğraf|photographie|fotografie|fotos", re.I)
+ART_CAT = re.compile(r"paintings?|drawings?|engravings?|lithograph|etchings?|watercolou?r|illustrations?|prints? by|"
+                     r"artworks?|caricatur|gravures?|gemälde|pinturas?|resimleri", re.I)
 YEAR_SUB = re.compile(r"^Category:(1[89]\d\d) in (.+)$")
 PLACE_SUB = re.compile(r"^Category:(.+?) in the (1[89]\d0s)$")
 
@@ -81,6 +86,14 @@ def members(cat: str, kind: str, limit: int = 2000) -> list[dict]:
 def slug(s: str) -> str:
     s = unicodedata.normalize("NFKD", s).encode("ascii", "ignore").decode()
     return re.sub(r"[^a-z0-9]+", "-", s.lower()).strip("-")
+
+
+def clean_name(s: str) -> str:
+    """Titles from museum uploads carry Wikidata markup ("title QS:P1476,en:..."); keep the readable part."""
+    s = re.split(r"\s*(?:title|label)\s+QS:", s or "")[0]
+    s = re.sub(r",?\s*RP-[A-Z]-[\w-]+$", "", s)          # Rijksmuseum object numbers
+    s = re.sub(r"\s*\(\d{6,}\)$", "", s)                # Flickr ids
+    return s.strip(" ,.-")[:120]
 
 
 def strip_html(s: str) -> str:
@@ -153,7 +166,8 @@ def describe(files: list[dict]) -> list[dict]:
     keep = []
     for i in range(0, len(files), 50):
         batch = {f["title"]: f for f in files[i:i + 50]}
-        d = call(COMMONS, action="query", titles="|".join(batch), prop="imageinfo|coordinates", iiprop="url|size|mime|extmetadata",
+        d = call(COMMONS, action="query", titles="|".join(batch), prop="imageinfo|coordinates|categories", clshow="!hidden", cllimit="max",
+                 iiprop="url|size|mime|extmetadata",
                  iiurlwidth="900", iiextmetadatafilter="LicenseShortName|Artist|DateTimeOriginal|ImageDescription|ObjectName",
                  colimit="max")
         for p in d.get("query", {}).get("pages", {}).values():
@@ -166,6 +180,9 @@ def describe(files: list[dict]) -> list[dict]:
             desc = strip_html(m.get("ImageDescription", {}).get("value"))
             if not FREE.match(lic) or info.get("width", 0) < 500 or NOT_PHOTO.search(desc[:200]):
                 continue
+            cats = " | ".join(c["title"] for c in p.get("categories", []))
+            if not PHOTO_CAT.search(cats) or ART_CAT.search(cats):
+                continue
             when = strip_html(m.get("DateTimeOriginal", {}).get("value"))
             y = re.search(r"\b(18[3-9]\d|19[0-6]\d)\b", when)
             if y and "y" not in f:
@@ -175,7 +192,7 @@ def describe(files: list[dict]) -> list[dict]:
             f.update({
                 "th": info["thumburl"].split("?")[0], "w": info.get("thumbwidth"), "h": info.get("thumbheight"),
                 "lic": lic, "by": strip_html(m.get("Artist", {}).get("value"))[:80] or "Unknown",
-                "name": strip_html(m.get("ObjectName", {}).get("value"))[:120] or re.sub(r"\.\w+$", "", f["title"][5:])[:120],
+                "name": clean_name(strip_html(m.get("ObjectName", {}).get("value"))) or clean_name(re.sub(r"\.\w+$", "", f["title"][5:])),
                 "desc": desc[:200], "src": info.get("descriptionurl"),
             })
             if p.get("coordinates"):
