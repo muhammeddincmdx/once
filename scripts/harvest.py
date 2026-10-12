@@ -56,12 +56,14 @@ YEAR_SUB = re.compile(r"^Category:(1[89]\d\d) in (.+)$")
 # a photo's own categories often name the street, square or quarter it shows; these are not places
 NOT_PLACE = re.compile(r"\b(1[89]\d\d|photograph|photos|album|collection|negatives?|postcards?|black and white|scans?|images|files|uploaded|in the \d|century|people|men|women|"
                        r"portraits?|views of|panoramas?|by |taken with|cameras?|quality|license|template|stereo|lantern|archives?|library|museum collection)", re.I)
-REPIN_PER_RUN = 12         # older cities checked again: people photos out, more pins from their own categories
+REPIN_PER_RUN = 60         # older cities checked again: people photos out, more pins from their own categories
 # Once shows places. Ceremonies, awards, visits, portraits and group photos are about people, not the place.
 PEOPLE = re.compile(r"\b(award\w*|ceremon\w*|portrait\w*|presentation|meeting|visit(s|ing)? (of|to|by)|delegation|reception|conference|banquet|"
                     r"wedding|funeral|team|group photo|class of|staff|interview|signing|handshake|medals?|prize\w*|honou?r\w*|"
                     r"ödül\w*|tören\w*|ziyaret\w*|heyet\w*|erkan\w*|düğün\w*|cenaze\w*|"
-                    r"remise|décoration|cérémonie|portrait de|mariage|obsèques|inauguration|einweihung|hochzeit|besuch|empfang)\b", re.I)
+                    r"remise|décoration|cérémonie|portrait de|mariage|obsèques|inauguration|einweihung|hochzeit|besuch|empfang)\b"
+                    # Chinese and Japanese captions: ceremony, meeting, group photo, welcome, speech, presenting, chairman, president, Mr, Mrs
+                    r"|典禮|儀式|会議|會議|合影|合照|歡迎|欢迎|致詞|致辞|頒獎|颁奖|獻呈|献呈|委員長|委员长|主席|總統|总统|將軍|将军|夫人|先生|記念撮影|式典", re.I)
 PLACE_SUB = re.compile(r"^Category:(.+?) in the (1[89]\d0s)$")
 
 
@@ -267,8 +269,9 @@ def place_coords(places: set[str]) -> dict[str, tuple[float, float]]:
 def person_cats(cats: set[str]) -> set[str]:
     """Categories about a person (Wikidata: instance of human), except the photographers who took the pictures."""
     cats = {c for c in cats if not re.search(r"photograph|studio|atelier", c, re.I)}
+    base = {c: re.sub(r"\s+in (the )?(1[89]\d0s|1[89]\d\d)$", "", c) for c in cats}
     items: dict[str, str] = {}
-    names = sorted(cats)
+    names = sorted(set(base.values()))
     for i in range(0, len(names), 50):
         d = call(COMMONS, action="query", prop="pageprops", ppprop="wikibase_item", titles="|".join(f"Category:{n}" for n in names[i:i + 50]))
         for pg in d.get("query", {}).get("pages", {}).values():
@@ -290,7 +293,8 @@ def person_cats(cats: set[str]) -> set[str]:
 
     by_q, topic = kinds(sorted(set(items.values())))
     more, _ = kinds(sorted(set(topic.values())))
-    return {c for c, q in items.items() if "Q5" in by_q.get(q, []) or "Q5" in more.get(topic.get(q), [])}
+    human = {c for c, q in items.items() if "Q5" in by_q.get(q, []) or "Q5" in more.get(topic.get(q), [])}
+    return {c for c, b in base.items() if b in human}
 
 
 def without_people(photos: list[dict]) -> list[dict]:
@@ -399,7 +403,7 @@ def run() -> None:
         index[s] = {"slug": s, "name": c["name"], "cc": c["cc"], "lat": c["lat"], "lon": c["lon"], "n": len(photos),
                     "pins": sum(1 for p in photos if "lat" in p), "from": decs[0], "to": decs[-1]}
         state["done"].append(c["name"])
-        state.setdefault("checked2", []).append(s)
+        state.setdefault("checked3", []).append(s)
         print(f"  {c['name']}: {len(photos)} photos, {index[s]['pins']} with a pin, {decs[0]}-{decs[-1]}", flush=True)
         (PUB / "cities.json").write_text(json.dumps(sorted(index.values(), key=lambda x: -x["n"]), ensure_ascii=False, separators=(",", ":")), "utf-8")
         STATE.write_text(json.dumps(state, ensure_ascii=False), "utf-8")
@@ -408,15 +412,23 @@ def run() -> None:
 def repin_old() -> None:
     STATE.parent.mkdir(exist_ok=True)
     state = json.loads(STATE.read_text("utf-8")) if STATE.exists() else {"done": [], "empty": []}
-    done = set(state.setdefault("checked2", []))
+    done = set(state.setdefault("checked3", []))
     index = json.loads((PUB / "cities.json").read_text("utf-8")) if (PUB / "cities.json").exists() else []
     for c in [c for c in index if c["slug"] not in done][:REPIN_PER_RUN]:
         gained = repin(c)
         photos = json.loads((PUB / "city" / f"{c['slug']}.json").read_text("utf-8"))
         c["pins"] = sum(1 for p in photos if "lat" in p)
         c["n"] = len(photos)
-        state["checked2"].append(c["slug"])
-        print(f"  {c['name']}: {gained} more photos pinned from their own categories ({c['pins']} in all)", flush=True)
+        state["checked3"].append(c["slug"])
+        if c["n"] < MIN_FILES:   # mostly people, not the place: the city goes until better photos turn up
+            (PUB / "city" / f"{c['slug']}.json").unlink()
+            index = [x for x in index if x["slug"] != c["slug"]]
+            state["empty"].append(c["name"])
+            print(f"  {c['name']}: only {c['n']} place photos left, city removed", flush=True)
+        else:
+            decs = sorted({p["dec"] for p in photos})
+            c["from"], c["to"] = decs[0], decs[-1]
+            print(f"  {c['name']}: {gained} more photos pinned from their own categories ({c['pins']} in all)", flush=True)
         (PUB / "cities.json").write_text(json.dumps(index, ensure_ascii=False, separators=(",", ":")), "utf-8")
         STATE.write_text(json.dumps(state, ensure_ascii=False), "utf-8")
 

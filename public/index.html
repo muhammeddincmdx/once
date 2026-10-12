@@ -38,6 +38,7 @@
       <span data-t="near">Near me</span>
     </button>
     <label class="chip toggle"><input type="checkbox" id="layer" checked /> <span data-t="layer">Photo layer</span></label>
+    <button class="chip" id="basemap" aria-label="Satellite or map"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M3.5 12h17M12 3.5c2.5 2.6 3.6 5.4 3.6 8.5s-1.1 5.9-3.6 8.5c-2.5-2.6-3.6-5.4-3.6-8.5s1.1-5.9 3.6-8.5z"/></svg><span>Map</span></button>
     <div class="lang"><button data-lang="en">EN</button><button data-lang="tr">TR</button></div>
   </header>
 
@@ -90,13 +91,13 @@
 
   <footer class="credit">
     Photos <a href="https://commons.wikimedia.org/" target="_blank" rel="noopener">Wikimedia Commons</a> (public domain, CC0, CC BY, CC BY-SA) ·
-    Map <a href="https://openfreemap.org/" target="_blank" rel="noopener">OpenFreeMap</a> · © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> ·
+    Satellite <a href="https://s2maps.eu" target="_blank" rel="noopener">Sentinel-2 cloudless 2016 by EOX</a> (CC BY 4.0, Copernicus data) · Map <a href="https://openfreemap.org/" target="_blank" rel="noopener">OpenFreeMap</a> · © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> ·
     <a href="https://mdworks.dev/" target="_blank" rel="noopener">mdworks</a>
   </footer>
 
   <noscript><p style="padding:24px">Once shows old photographs of the world's cities on a map. It needs JavaScript.</p></noscript>
   <script>window.mdHit=function(k){try{navigator.sendBeacon("https://mdworks.dev/api/hit",JSON.stringify({s:location.hostname,p:location.pathname,r:document.referrer,k:k}))}catch(e){}};mdHit()</script>
   <script src="/vendor/maplibre-gl.js"></script>
-  <script src="/app.js?v=7"></script>
+  <script src="/app.js?v=8"></script>
 </body>
 </html>

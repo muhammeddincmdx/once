@@ -17,7 +17,7 @@
       nearest: (name, km) => `No old photos right here yet. The nearest are in ${name}, ${km} away.`,
       go: 'Open', locating: 'Finding where you are…', noLocation: 'Your location is not available. Search a city instead.',
       by: 'Photo', on: 'Wikimedia Commons', unknownYear: 'year unknown', around: (y) => `around ${y}`, kmAway: (km) => `${km} from your pin`,
-      today: 'Today', todayHere: 'Today here', back: 'Back to the photo', then: 'Then', now: 'Now', lookingToday: 'Looking for recent photos of this place…', noToday: 'No recent photos of this spot on Wikimedia Commons yet.',
+      today: 'Today', todayHere: 'Today here', satView: 'Satellite', mapView: 'Map', back: 'Back to the photo', then: 'Then', now: 'Now', lookingToday: 'Looking for recent photos of this place…', noToday: 'No recent photos of this spot on Wikimedia Commons yet.',
     },
     tr: {
       search: 'Şehir ya da yer ara', near: 'Yakınımda', layer: 'Fotoğraf katmanı', more: 'Daha fazla', onMap: 'Haritada göster',
@@ -29,7 +29,7 @@
       nearest: (name, km) => `Burada henüz eski fotoğraf yok. En yakını ${name}, ${km} uzakta.`,
       go: 'Aç', locating: 'Konumun bulunuyor…', noLocation: 'Konumuna ulaşılamadı. Onun yerine bir şehir ara.',
       by: 'Fotoğraf', on: 'Wikimedia Commons', unknownYear: 'yılı bilinmiyor', around: (y) => `${y} civarı`, kmAway: (km) => `iğnenden ${km} uzakta`,
-      today: 'Bugün', todayHere: 'Burası bugün', back: 'Fotoğrafa dön', then: 'O zaman', now: 'Şimdi', lookingToday: 'Buranın yeni fotoğrafları aranıyor…', noToday: "Wikimedia Commons'ta bu noktanın yeni fotoğrafı henüz yok.",
+      today: 'Bugün', todayHere: 'Burası bugün', satView: 'Uydu', mapView: 'Harita', back: 'Fotoğrafa dön', then: 'O zaman', now: 'Şimdi', lookingToday: 'Buranın yeni fotoğrafları aranıyor…', noToday: "Wikimedia Commons'ta bu noktanın yeni fotoğrafı henüz yok.",
     },
   };
 
@@ -77,6 +77,13 @@
   const EMPTY = { type: 'FeatureCollection', features: [] };
   map.on('style.load', () => {
     map.setProjection({ type: 'globe' });
+    // satellite under the roads and names: Sentinel-2 cloudless 2016 by EOX (CC BY 4.0, free, no key; about 10 m per pixel)
+    map.addSource('sat', { type: 'raster', tileSize: 256, maxzoom: 15,
+      tiles: ['https://tiles.maps.eox.at/wmts/1.0.0/s2cloudless_3857/default/g/{z}/{y}/{x}.jpg'],
+      attribution: '<a href="https://s2maps.eu" target="_blank" rel="noopener">Sentinel-2 cloudless</a> by EOX (Copernicus Sentinel data 2016)' });
+    const firstLine = map.getStyle().layers.find((l) => l.type === 'line' || l.type === 'symbol');
+    map.addLayer({ id: 'sat', type: 'raster', source: 'sat', paint: { 'raster-saturation': -0.1 } }, firstLine && firstLine.id);
+    setBase(base);
     map.addSource('cities', { type: 'geojson', data: EMPTY });
     map.addSource('pins', { type: 'geojson', data: EMPTY, cluster: true, clusterRadius: 28, clusterMaxZoom: 15 });
     map.addSource('focus', { type: 'geojson', data: EMPTY });
@@ -97,6 +104,18 @@
   map.touchZoomRotate.disableRotation();
   map.dragRotate.disable();
 
+  // satellite or the plain street map; on satellite the roads are drawn thinner so the ground shows through
+  let base = store.get('once-base') || 'sat';
+  function setBase(b) {
+    base = b; store.set('once-base', b);
+    const btn = $('basemap');
+    if (btn) { btn.classList.toggle('on', b === 'sat'); btn.querySelector('span').textContent = b === 'sat' ? t('mapView') : t('satView'); }
+    if (!map.getLayer('sat')) return;
+    map.setLayoutProperty('sat', 'visibility', b === 'sat' ? 'visible' : 'none');
+    for (const l of map.getStyle().layers) {
+      if (l.type === 'line' && /road|highway|street|path|bridge|tunnel|rail|transit/.test(l.id)) map.setPaintProperty(l.id, 'line-opacity', b === 'sat' ? 0.45 : 1);
+    }
+  }
   const LAYERS = ['city-dots', 'clusters', 'pin'];
   function setLayer(on) { LAYERS.forEach((l) => map.getLayer(l) && map.setLayoutProperty(l, 'visibility', on ? 'visible' : 'none')); }
   function focusAt(lat, lon) {
@@ -410,6 +429,7 @@
   $('more').addEventListener('click', () => { view.shown += PAGE; renderGrid(); });
   $('p-close').addEventListener('click', closePanel);
   $('layer').addEventListener('change', (e) => setLayer(e.target.checked));
+  $('basemap').addEventListener('click', () => setBase(base === 'sat' ? 'map' : 'sat'));
 
   /* ---------- small things ---------- */
   function toast(msg, ms = 3500, action) {
@@ -421,6 +441,7 @@
     toast.t = setTimeout(() => { el.hidden = true; }, ms);
   }
   function applyLang() {
+    setBase(base);
     document.documentElement.lang = lang;
     document.querySelectorAll('[data-t]').forEach((el) => { el.textContent = t(el.dataset.t); });
     $('q').placeholder = t('search');
