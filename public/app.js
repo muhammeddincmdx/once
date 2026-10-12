@@ -337,7 +337,14 @@
     document.querySelectorAll('[data-lang]').forEach((b) => b.classList.toggle('on', b.dataset.lang === lang));
     if (cities.length) $('count').textContent = t('count', fmtN(cities.reduce((s, c) => s + c.n, 0)), fmtN(cities.length), fmtN(pins.pins.length));
   }
-  document.querySelectorAll('[data-lang]').forEach((b) => b.addEventListener('click', () => { lang = b.dataset.lang; store.set('once-lang', lang); applyLang(); }));
+  document.querySelectorAll('[data-lang]').forEach((b) => b.addEventListener('click', () => {
+    lang = b.dataset.lang; store.set('once-lang', lang); applyLang();
+    // an open panel was written in the old language: open it again from the address
+    if (!$('panel').hidden) {
+      const c = location.hash.match(/^#c=([\w-]+)/), at = location.hash.match(/^#at=(-?[\d.]+),(-?[\d.]+)/);
+      if (c) openCity(c[1]); else if (at) openAround(+at[1], +at[2]);
+    }
+  }));
 
   // shared links: #c=istanbul or #at=41.0086,28.9802
   async function route() {
