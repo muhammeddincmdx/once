@@ -82,7 +82,8 @@
       tiles: ['https://tiles.maps.eox.at/wmts/1.0.0/s2cloudless_3857/default/g/{z}/{y}/{x}.jpg'],
       attribution: '<a href="https://s2maps.eu" target="_blank" rel="noopener">Sentinel-2 cloudless</a> by EOX (Copernicus Sentinel data 2016)' });
     const firstLine = map.getStyle().layers.find((l) => l.type === 'line' || l.type === 'symbol');
-    map.addLayer({ id: 'sat', type: 'raster', source: 'sat', paint: { 'raster-saturation': -0.1 } }, firstLine && firstLine.id);
+    map.addLayer({ id: 'sat', type: 'raster', source: 'sat', maxzoom: 15.5,
+      paint: { 'raster-saturation': -0.1, 'raster-opacity': ['interpolate', ['linear'], ['zoom'], 14, 1, 15.5, 0] } }, firstLine && firstLine.id);
     setBase(base);
     map.addSource('cities', { type: 'geojson', data: EMPTY });
     map.addSource('pins', { type: 'geojson', data: EMPTY, cluster: true, clusterRadius: 28, clusterMaxZoom: 15 });
@@ -112,10 +113,20 @@
     if (btn) { btn.classList.toggle('on', b === 'sat'); btn.querySelector('span').textContent = b === 'sat' ? t('mapView') : t('satView'); }
     if (!map.getLayer('sat')) return;
     map.setLayoutProperty('sat', 'visibility', b === 'sat' ? 'visible' : 'none');
+    // the satellite is 10 m a pixel: lovely from afar, a blur at street level. So it fades out as you zoom in to the
+    // streets, and the map's own fills (buildings, parks, land use) only appear once it has gone.
     for (const l of map.getStyle().layers) {
-      if (l.type === 'line' && /road|highway|street|path|bridge|tunnel|rail|transit/.test(l.id)) map.setPaintProperty(l.id, 'line-opacity', b === 'sat' ? 0.45 : 1);
+      if (l.type === 'line' && /road|highway|street|path|bridge|tunnel|rail|transit/.test(l.id)) {
+        map.setPaintProperty(l.id, 'line-opacity', b === 'sat' ? ['interpolate', ['linear'], ['zoom'], SAT_OUT[0], 0.45, SAT_OUT[1], 1] : 1);
+      }
+      if ((l.type === 'fill' || l.type === 'fill-extrusion') && l.id !== 'sat') {
+        const [lo, hi] = ranges[l.id] || (ranges[l.id] = [l.minzoom || 0, l.maxzoom || 24]);
+        map.setLayerZoomRange(l.id, b === 'sat' ? Math.max(lo, SAT_OUT[0]) : lo, hi);
+      }
     }
   }
+  const SAT_OUT = [14, 15.5];   // zoom where the satellite starts to fade, and where it is gone
+  const ranges = {};
   const LAYERS = ['city-dots', 'clusters', 'pin'];
   function setLayer(on) { LAYERS.forEach((l) => map.getLayer(l) && map.setLayoutProperty(l, 'visibility', on ? 'visible' : 'none')); }
   function focusAt(lat, lon) {
