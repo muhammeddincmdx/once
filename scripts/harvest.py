@@ -53,6 +53,10 @@ PHOTO_CAT = re.compile(r"photograph|photos|albumen|daguerreotyp|ambrotyp|tintyp
 ART_CAT = re.compile(r"paintings?|drawings?|engravings?|lithograph|etchings?|watercolou?r|illustrations?|prints? by|"
                      r"artworks?|caricatur|gravures?|gemälde|pinturas?|resimleri", re.I)
 YEAR_SUB = re.compile(r"^Category:(1[89]\d\d) in (.+)$")
+# a photo's own categories often name the street, square or quarter it shows; these are not places
+NOT_PLACE = re.compile(r"\b(1[89]\d\d|photograph|photos|album|collection|negatives?|postcards?|black and white|scans?|images|files|uploaded|in the \d|century|people|men|women|"
+                       r"portraits?|views of|panoramas?|by |taken with|cameras?|quality|license|template|stereo|lantern|archives?|library|museum collection)", re.I)
+REPIN_PER_RUN = 10         # older cities checked again for pins from their photos' own categories
 PLACE_SUB = re.compile(r"^Category:(.+?) in the (1[89]\d0s)$")
 
 
@@ -180,6 +184,7 @@ def describe(files: list[dict]) -> list[dict]:
             desc = strip_html(m.get("ImageDescription", {}).get("value"))
             if not FREE.match(lic) or info.get("width", 0) < 500 or NOT_PHOTO.search(desc[:200]):
                 continue
+            f["cats"] = [c["title"][9:] for c in p.get("categories", [])]
             cats = " | ".join(c["title"] for c in p.get("categories", []))
             if not PHOTO_CAT.search(cats) or ART_CAT.search(cats):
                 continue
@@ -253,6 +258,54 @@ def place_coords(places: set[str]) -> dict[str, tuple[float, float]]:
     return coords
 
 
+def place_name(cat: str) -> str:
+    """'Rue du Pont-Neuf (Paris)' -> 'Rue du Pont-Neuf', 'Grand Bazaar, Istanbul' -> 'Grand Bazaar'."""
+    return re.sub(r"\s*\([^)]*\)$", "", re.sub(r",\s*[^,]+$", "", cat)).strip() or cat
+
+
+def pin(photos: list[dict], city: dict) -> None:
+    """Coordinates for photos without their own: from a 'Place in the 1950s' sub-category, else from a place named in
+    the photo's own categories (a street, a square, a quarter) that has coordinates on Wikidata."""
+    cands = {p["place"] for p in photos if p.get("place") and "lat" not in p}
+    for p in photos:
+        if "lat" not in p:
+            cands.update(c for c in p.get("cats", []) if len(c) >= 4 and re.search("[a-z]", c) and not NOT_PLACE.search(c) and c != city["name"])
+    coords = place_coords(cands)
+    for p in photos:
+        if "lat" not in p:
+            if p.get("place") in coords:
+                p["lat"], p["lon"] = coords[p["place"]]
+                p["pin"] = "place"
+            else:
+                hit = next((c for c in p.get("cats", []) if c in coords and near(*coords[c], city["lat"], city["lon"], 60)), None)
+                if hit:
+                    p["lat"], p["lon"] = coords[hit]
+                    p["pin"] = "place"
+                    p.setdefault("place", place_name(hit))
+        # a pin far outside the city is a mistake in the data; keep the photo, drop the pin
+        if "lat" in p and not near(p["lat"], p["lon"], city["lat"], city["lon"], 60):
+            for k in ("lat", "lon", "pin"):
+                p.pop(k, None)
+
+
+def repin(city: dict) -> int:
+    """For a city collected before the photos' own categories were read: read them now and pin what we can."""
+    path = PUB / "city" / f"{city['slug']}.json"
+    photos = json.loads(path.read_text("utf-8"))
+    loose = [p for p in photos if "lat" not in p]
+    for i in range(0, len(loose), 50):
+        d = call(COMMONS, action="query", titles="|".join(p["title"] for p in loose[i:i + 50]), prop="categories", clshow="!hidden", cllimit="max")
+        cats = {pg["title"]: [c["title"][9:] for c in pg.get("categories", [])] for pg in d.get("query", {}).get("pages", {}).values()}
+        for p in loose[i:i + 50]:
+            p["cats"] = cats.get(p["title"], [])
+    before = sum(1 for p in photos if "lat" in p)
+    pin(photos, city)
+    for p in photos:
+        p.pop("cats", None)
+    path.write_text(json.dumps(photos, ensure_ascii=False, separators=(",", ":")), "utf-8")
+    return sum(1 for p in photos if "lat" in p) - before
+
+
 def near(a_lat, a_lon, b_lat, b_lon, km: float) -> bool:
     return abs(a_lat - b_lat) < km / 111 and abs(a_lon - b_lon) < km / 60
 
@@ -294,15 +347,7 @@ def run() -> None:
             print(f"  {c['name']}: {len(photos)} usable, skipped", flush=True)
             STATE.write_text(json.dumps(state, ensure_ascii=False), "utf-8")
             continue
-        coords = place_coords({p["place"] for p in photos if p.get("place") and "lat" not in p})
-        for p in photos:
-            if "lat" not in p and p.get("place") in coords:
-                p["lat"], p["lon"] = coords[p["place"]]
-                p["pin"] = "place"
-            # a pin far outside the city is a mistake in the data; keep the photo, drop the pin
-            if "lat" in p and not near(p["lat"], p["lon"], c["lat"], c["lon"], 60):
-                for k in ("lat", "lon", "pin"):
-                    p.pop(k, None)
+        pin(photos, c)
         photos.sort(key=lambda p: (p["dec"], p.get("y") or 0))
         s = slug(c["name"])
         out = [{k: p[k] for k in ("title", "th", "w", "h", "dec", "y", "place", "lat", "lon", "pin", "lic", "by", "name", "desc", "src") if k in p}
@@ -312,11 +357,28 @@ def run() -> None:
         index[s] = {"slug": s, "name": c["name"], "cc": c["cc"], "lat": c["lat"], "lon": c["lon"], "n": len(photos),
                     "pins": sum(1 for p in photos if "lat" in p), "from": decs[0], "to": decs[-1]}
         state["done"].append(c["name"])
+        state.setdefault("repinned", []).append(s)
         print(f"  {c['name']}: {len(photos)} photos, {index[s]['pins']} with a pin, {decs[0]}-{decs[-1]}", flush=True)
         (PUB / "cities.json").write_text(json.dumps(sorted(index.values(), key=lambda x: -x["n"]), ensure_ascii=False, separators=(",", ":")), "utf-8")
         STATE.write_text(json.dumps(state, ensure_ascii=False), "utf-8")
 
 
+def repin_old() -> None:
+    STATE.parent.mkdir(exist_ok=True)
+    state = json.loads(STATE.read_text("utf-8")) if STATE.exists() else {"done": [], "empty": []}
+    done = set(state.setdefault("repinned", []))
+    index = json.loads((PUB / "cities.json").read_text("utf-8")) if (PUB / "cities.json").exists() else []
+    for c in [c for c in index if c["slug"] not in done][:REPIN_PER_RUN]:
+        gained = repin(c)
+        photos = json.loads((PUB / "city" / f"{c['slug']}.json").read_text("utf-8"))
+        c["pins"] = sum(1 for p in photos if "lat" in p)
+        state["repinned"].append(c["slug"])
+        print(f"  {c['name']}: {gained} more photos pinned from their own categories ({c['pins']} in all)", flush=True)
+        (PUB / "cities.json").write_text(json.dumps(index, ensure_ascii=False, separators=(",", ":")), "utf-8")
+        STATE.write_text(json.dumps(state, ensure_ascii=False), "utf-8")
+
+
 if __name__ == "__main__":
     run()
+    repin_old()
     build_index()
