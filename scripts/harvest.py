@@ -56,7 +56,12 @@ YEAR_SUB = re.compile(r"^Category:(1[89]\d\d) in (.+)$")
 # a photo's own categories often name the street, square or quarter it shows; these are not places
 NOT_PLACE = re.compile(r"\b(1[89]\d\d|photograph|photos|album|collection|negatives?|postcards?|black and white|scans?|images|files|uploaded|in the \d|century|people|men|women|"
                        r"portraits?|views of|panoramas?|by |taken with|cameras?|quality|license|template|stereo|lantern|archives?|library|museum collection)", re.I)
-REPIN_PER_RUN = 10         # older cities checked again for pins from their photos' own categories
+REPIN_PER_RUN = 12         # older cities checked again: people photos out, more pins from their own categories
+# Once shows places. Ceremonies, awards, visits, portraits and group photos are about people, not the place.
+PEOPLE = re.compile(r"\b(award\w*|ceremon\w*|portrait\w*|presentation|meeting|visit(s|ing)? (of|to|by)|delegation|reception|conference|banquet|"
+                    r"wedding|funeral|team|group photo|class of|staff|interview|signing|handshake|medals?|prize\w*|honou?r\w*|"
+                    r"ödül\w*|tören\w*|ziyaret\w*|heyet\w*|erkan\w*|düğün\w*|cenaze\w*|"
+                    r"remise|décoration|cérémonie|portrait de|mariage|obsèques|inauguration|einweihung|hochzeit|besuch|empfang)\b", re.I)
 PLACE_SUB = re.compile(r"^Category:(.+?) in the (1[89]\d0s)$")
 
 
@@ -182,7 +187,8 @@ def describe(files: list[dict]) -> list[dict]:
             m = info.get("extmetadata", {})
             lic = strip_html(m.get("LicenseShortName", {}).get("value"))
             desc = strip_html(m.get("ImageDescription", {}).get("value"))
-            if not FREE.match(lic) or info.get("width", 0) < 500 or NOT_PHOTO.search(desc[:200]):
+            if not FREE.match(lic) or info.get("width", 0) < 500 or NOT_PHOTO.search(desc[:200]) or \
+                    PEOPLE.search(f["title"] + " " + desc[:300] + " " + strip_html(m.get("ObjectName", {}).get("value"))):
                 continue
             f["cats"] = [c["title"][9:] for c in p.get("categories", [])]
             cats = " | ".join(c["title"] for c in p.get("categories", []))
@@ -258,6 +264,40 @@ def place_coords(places: set[str]) -> dict[str, tuple[float, float]]:
     return coords
 
 
+def person_cats(cats: set[str]) -> set[str]:
+    """Categories about a person (Wikidata: instance of human), except the photographers who took the pictures."""
+    cats = {c for c in cats if not re.search(r"photograph|studio|atelier", c, re.I)}
+    items: dict[str, str] = {}
+    names = sorted(cats)
+    for i in range(0, len(names), 50):
+        d = call(COMMONS, action="query", prop="pageprops", ppprop="wikibase_item", titles="|".join(f"Category:{n}" for n in names[i:i + 50]))
+        for pg in d.get("query", {}).get("pages", {}).values():
+            q = pg.get("pageprops", {}).get("wikibase_item")
+            if q:
+                items[pg["title"][9:]] = q
+
+    def kinds(qids: list[str]) -> tuple[dict[str, list[str]], dict[str, str]]:
+        out, topic = {}, {}
+        for i in range(0, len(qids), 50):
+            d = call(WIKIDATA, action="wbgetentities", ids="|".join(qids[i:i + 50]), props="claims")
+            for q, e in d.get("entities", {}).items():
+                cl = e.get("claims", {})
+                out[q] = [((c.get("mainsnak") or {}).get("datavalue") or {}).get("value", {}).get("id") for c in cl.get("P31", [])]
+                t = (cl.get("P301") or [{}])[0].get("mainsnak", {}).get("datavalue", {}).get("value", {})
+                if isinstance(t, dict) and t.get("id"):
+                    topic[q] = t["id"]
+        return out, topic
+
+    by_q, topic = kinds(sorted(set(items.values())))
+    more, _ = kinds(sorted(set(topic.values())))
+    return {c for c, q in items.items() if "Q5" in by_q.get(q, []) or "Q5" in more.get(topic.get(q), [])}
+
+
+def without_people(photos: list[dict]) -> list[dict]:
+    people = person_cats({c for p in photos for c in p.get("cats", [])})
+    return [p for p in photos if not any(c in people for c in p.get("cats", []))]
+
+
 def place_name(cat: str) -> str:
     """'Rue du Pont-Neuf (Paris)' -> 'Rue du Pont-Neuf', 'Grand Bazaar, Istanbul' -> 'Grand Bazaar'."""
     return re.sub(r"\s*\([^)]*\)$", "", re.sub(r",\s*[^,]+$", "", cat)).strip() or cat
@@ -289,15 +329,17 @@ def pin(photos: list[dict], city: dict) -> None:
 
 
 def repin(city: dict) -> int:
-    """For a city collected before the photos' own categories were read: read them now and pin what we can."""
+    """For a city collected before these rules: read every photo's categories, drop people photos, pin what we can."""
     path = PUB / "city" / f"{city['slug']}.json"
     photos = json.loads(path.read_text("utf-8"))
-    loose = [p for p in photos if "lat" not in p]
-    for i in range(0, len(loose), 50):
-        d = call(COMMONS, action="query", titles="|".join(p["title"] for p in loose[i:i + 50]), prop="categories", clshow="!hidden", cllimit="max")
+    for i in range(0, len(photos), 50):
+        d = call(COMMONS, action="query", titles="|".join(p["title"] for p in photos[i:i + 50]), prop="categories", clshow="!hidden", cllimit="max")
         cats = {pg["title"]: [c["title"][9:] for c in pg.get("categories", [])] for pg in d.get("query", {}).get("pages", {}).values()}
-        for p in loose[i:i + 50]:
+        for p in photos[i:i + 50]:
             p["cats"] = cats.get(p["title"], [])
+    n = len(photos)
+    photos = [p for p in without_people(photos) if not PEOPLE.search(p["title"] + " " + p.get("name", "") + " " + p.get("desc", ""))]
+    print(f"    {city['name']}: {n - len(photos)} people photos removed", flush=True)
     before = sum(1 for p in photos if "lat" in p)
     pin(photos, city)
     for p in photos:
@@ -341,7 +383,7 @@ def run() -> None:
 
     for c in todo:
         raw = collect(c["name"])
-        photos = spread(describe(raw)) if raw else []
+        photos = spread(without_people(describe(raw))) if raw else []
         if len(photos) < MIN_FILES:
             state["empty"].append(c["name"])
             print(f"  {c['name']}: {len(photos)} usable, skipped", flush=True)
@@ -357,7 +399,7 @@ def run() -> None:
         index[s] = {"slug": s, "name": c["name"], "cc": c["cc"], "lat": c["lat"], "lon": c["lon"], "n": len(photos),
                     "pins": sum(1 for p in photos if "lat" in p), "from": decs[0], "to": decs[-1]}
         state["done"].append(c["name"])
-        state.setdefault("repinned", []).append(s)
+        state.setdefault("checked2", []).append(s)
         print(f"  {c['name']}: {len(photos)} photos, {index[s]['pins']} with a pin, {decs[0]}-{decs[-1]}", flush=True)
         (PUB / "cities.json").write_text(json.dumps(sorted(index.values(), key=lambda x: -x["n"]), ensure_ascii=False, separators=(",", ":")), "utf-8")
         STATE.write_text(json.dumps(state, ensure_ascii=False), "utf-8")
@@ -366,13 +408,14 @@ def run() -> None:
 def repin_old() -> None:
     STATE.parent.mkdir(exist_ok=True)
     state = json.loads(STATE.read_text("utf-8")) if STATE.exists() else {"done": [], "empty": []}
-    done = set(state.setdefault("repinned", []))
+    done = set(state.setdefault("checked2", []))
     index = json.loads((PUB / "cities.json").read_text("utf-8")) if (PUB / "cities.json").exists() else []
     for c in [c for c in index if c["slug"] not in done][:REPIN_PER_RUN]:
         gained = repin(c)
         photos = json.loads((PUB / "city" / f"{c['slug']}.json").read_text("utf-8"))
         c["pins"] = sum(1 for p in photos if "lat" in p)
-        state["repinned"].append(c["slug"])
+        c["n"] = len(photos)
+        state["checked2"].append(c["slug"])
         print(f"  {c['name']}: {gained} more photos pinned from their own categories ({c['pins']} in all)", flush=True)
         (PUB / "cities.json").write_text(json.dumps(index, ensure_ascii=False, separators=(",", ":")), "utf-8")
         STATE.write_text(json.dumps(state, ensure_ascii=False), "utf-8")

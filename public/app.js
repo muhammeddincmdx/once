@@ -17,6 +17,7 @@
       nearest: (name, km) => `No old photos right here yet. The nearest are in ${name}, ${km} away.`,
       go: 'Open', locating: 'Finding where you are…', noLocation: 'Your location is not available. Search a city instead.',
       by: 'Photo', on: 'Wikimedia Commons', unknownYear: 'year unknown', around: (y) => `around ${y}`, kmAway: (km) => `${km} from your pin`,
+      today: 'Today', todayHere: 'Today here', back: 'Back to the photo', then: 'Then', now: 'Now', lookingToday: 'Looking for recent photos of this place…', noToday: 'No recent photos of this spot on Wikimedia Commons yet.',
     },
     tr: {
       search: 'Şehir ya da yer ara', near: 'Yakınımda', layer: 'Fotoğraf katmanı', more: 'Daha fazla', onMap: 'Haritada göster',
@@ -28,6 +29,7 @@
       nearest: (name, km) => `Burada henüz eski fotoğraf yok. En yakını ${name}, ${km} uzakta.`,
       go: 'Aç', locating: 'Konumun bulunuyor…', noLocation: 'Konumuna ulaşılamadı. Onun yerine bir şehir ara.',
       by: 'Fotoğraf', on: 'Wikimedia Commons', unknownYear: 'yılı bilinmiyor', around: (y) => `${y} civarı`, kmAway: (km) => `iğnenden ${km} uzakta`,
+      today: 'Bugün', todayHere: 'Burası bugün', back: 'Fotoğrafa dön', then: 'O zaman', now: 'Şimdi', lookingToday: 'Buranın yeni fotoğrafları aranıyor…', noToday: "Wikimedia Commons'ta bu noktanın yeni fotoğrafı henüz yok.",
     },
   };
 
@@ -119,8 +121,8 @@
 
   /* ---------- panel ---------- */
   let view = null;   // { items: [{slug, i, p}], dec: 'all', shown }
-  function openPanel({ kicker, title, sub, items, note }) {
-    view = { items, dec: 'all', shown: PAGE };
+  function openPanel({ kicker, title, sub, items, note, center }) {
+    view = { items, dec: 'all', shown: PAGE, center, today: null };
     $('intro').hidden = true;
     $('p-kicker').textContent = kicker || '';
     $('p-title').textContent = title;
@@ -131,15 +133,21 @@
     items.forEach((x) => { counts[x.p.dec] = (counts[x.p.dec] || 0) + 1; });
     const decs = Object.keys(counts).sort();
     $('decades').innerHTML = `<button data-dec="all" class="on">${esc(t('all'))} <small>${items.length}</small></button>` +
-      decs.map((d) => `<button data-dec="${d}">${d} <small>${counts[d]}</small></button>`).join('');
-    $('decades').hidden = decs.length < 2;
+      decs.map((d) => `<button data-dec="${d}">${d} <small>${counts[d]}</small></button>`).join('') +
+      (center ? `<button data-dec="today">${esc(t('today'))}</button>` : '');
+    $('decades').hidden = decs.length < 2 && !center;
     $('panel').hidden = false;
     $('grid').scrollTop = 0;
     renderGrid();
   }
-  const filtered = () => (view.dec === 'all' ? view.items : view.items.filter((x) => x.p.dec === view.dec));
+  const filtered = () => (view.dec === 'today' ? view.today || [] : view.dec === 'all' ? view.items : view.items.filter((x) => x.p.dec === view.dec));
   function renderGrid() {
     const list = filtered();
+    if (view.dec === 'today' && !list.length) {
+      $('grid').innerHTML = `<p class="today-msg">${esc(view.today ? t('noToday') : t('lookingToday'))}</p>`;
+      $('more').hidden = true;
+      return;
+    }
     $('grid').innerHTML = list.slice(0, view.shown).map((x, k) => {
       const yr = x.p.y ? x.p.y : x.p.dec;
       return `<button data-k="${k}"><img loading="lazy" src="${esc(thumb(x.p.th, 330))}" alt="${esc(x.p.name)}" /><span><b>${esc(yr)}</b>${esc(x.p.place || x.p.name)}</span></button>`;
@@ -150,11 +158,18 @@
   const thumb = (url, w) => url.replace(/\/(\d+)px-([^/]+)$/, `/${w}px-$2`);   // w must be a width Commons serves (330, 500, 960…)
   function closePanel() { $('panel').hidden = true; focusAt(null); view = null; history.replaceState(null, '', location.pathname); }
 
+  // where a city's old photos are: the middle of its pinned photos (the old town), else the city's own point
+  function oldCenter(data, c) {
+    const pinned = data.filter((p) => 'lat' in p);
+    if (pinned.length < 5) return { lat: c.lat, lon: c.lon, r: 1500 };
+    const mid = (a) => a.sort((x, y) => x - y)[Math.floor(a.length / 2)];
+    return { lat: mid(pinned.map((p) => p.lat)), lon: mid(pinned.map((p) => p.lon)), r: 1200 };
+  }
   async function openCity(slug, note) {
     const c = bySlug(slug);
     if (!c) return;
     const data = await cityData(slug);
-    openPanel({ kicker: t('city'), title: c.name, items: data.map((p, i) => ({ slug, i, p })), note: note || t('cityNote') });
+    openPanel({ kicker: t('city'), title: c.name, items: data.map((p, i) => ({ slug, i, p })), note: note || t('cityNote'), center: oldCenter(data, c) });
     history.replaceState(null, '', `#c=${slug}`);
     mdHit('city');
   }
@@ -177,7 +192,7 @@
       // everything within a short walk of the nearest photo
       const items = await photosNear(lat, lon, Math.max(0.35, nearest + 0.35));
       const named = items.find((x) => x.p.place);
-      openPanel({ kicker: t('place'), title: title || (named ? named.p.place : t('here')), items, sub: t('photos', items.length) });
+      openPanel({ kicker: t('place'), title: title || (named ? named.p.place : t('here')), items, sub: t('photos', items.length), center: { lat, lon, r: 500 } });
       focusAt(lat, lon);
       history.replaceState(null, '', `#at=${lat.toFixed(5)},${lon.toFixed(5)}`);
       mdHit('place');
@@ -284,14 +299,82 @@
     $('v-img').src = p.th;
     $('v-img').alt = p.name;
     $('v-title').textContent = p.name;
-    const when = p.y ? String(p.y) : t('around', p.dec);
+    const when = p.dec === 'today' ? `${t('today')} · ${p.y}` : p.y ? String(p.y) : t('around', p.dec);
     $('v-meta').textContent = [when, p.place, c && c.name].filter(Boolean).join(' · ');
     $('v-desc').textContent = p.desc && p.desc !== p.name ? p.desc : '';
-    $('v-credit').innerHTML = `${esc(t('by'))}: ${esc(p.by)} · ${esc(p.lic)} · <a href="${esc(p.src)}" target="_blank" rel="noopener">${esc(t('on'))}</a>`;
+    $('v-credit').innerHTML = credit(p);
     $('v-map').hidden = !('lat' in p);
+    $('v-today').hidden = !('lat' in p) || p.dec === 'today';
+    $('compare').hidden = true;
+    $('viewer').querySelector('figure').hidden = false;
     $('viewer').hidden = false;
     mdHit('photo');
   }
+  const credit = (p) => `${esc(t('by'))}: ${esc(p.by)} · ${esc(p.lic)} · <a href="${esc(p.src)}" target="_blank" rel="noopener">${esc(t('on'))}</a>`;
+
+  /* ---------- today: recent, freely licensed photos of the same spot from Wikimedia Commons ---------- */
+  const FREE = /^(public domain|pd\b|cc0|cc[- ]by(-sa)?([- ][\d.]+)?)/i;
+  const plain = (s) => String(s || '').replace(/<[^>]+>/g, '').replace(/\s+/g, ' ').trim();
+  const todayCache = new Map();
+  async function todayNear(lat, lon, r) {
+    const key = `${lat.toFixed(4)},${lon.toFixed(4)},${r}`;
+    if (todayCache.has(key)) return todayCache.get(key);
+    const qs = new URLSearchParams({ action: 'query', format: 'json', origin: '*', generator: 'geosearch', ggscoord: `${lat}|${lon}`,
+      ggsradius: String(r), ggslimit: '50', ggsnamespace: '6', prop: 'imageinfo|coordinates', iiprop: 'url|extmetadata|mime|size',
+      iiurlwidth: '960', iiextmetadatafilter: 'DateTimeOriginal|LicenseShortName|Artist|ObjectName|ImageDescription' });
+    let out = [];
+    try {
+      const d = await fetch('https://commons.wikimedia.org/w/api.php?' + qs).then((res) => res.json());
+      for (const pg of Object.values((d.query && d.query.pages) || {})) {
+        const ii = (pg.imageinfo || [])[0];
+        if (!ii || ii.mime !== 'image/jpeg' || (ii.width || 0) < 800 || !ii.thumburl) continue;
+        const m = ii.extmetadata || {};
+        const lic = plain(m.LicenseShortName && m.LicenseShortName.value);
+        const y = +((plain(m.DateTimeOriginal && m.DateTimeOriginal.value).match(/\b(20[1-3]\d)\b/) || [])[1] || 0);
+        // places only: no maps or logos, and no events or people (concerts, ceremonies, portraits…)
+        const text = pg.title + ' ' + plain(m.ImageDescription && m.ImageDescription.value).slice(0, 300);
+        if (!FREE.test(lic) || !y || /\b(map|plan|logo|diagram|coat of arms|flag|interior|selfie|document|concert|festival|ceremon\w*|award\w*|portrait\w*|wedding|protest|match|team|conference|meeting|visit|delegation|people|crowd|tören\w*|ödül\w*|düğün\w*|konser\w*)\b/i.test(text)) continue;
+        const co = (pg.coordinates || [])[0];
+        out.push({ th: ii.thumburl.split('?')[0], y, dec: 'today', lic, src: ii.descriptionurl,
+          name: plain(m.ObjectName && m.ObjectName.value) || pg.title.replace(/^File:/, '').replace(/\.\w+$/, ''),
+          by: plain(m.Artist && m.Artist.value).slice(0, 80) || 'Unknown', desc: plain(m.ImageDescription && m.ImageDescription.value).slice(0, 200),
+          lat: co ? co.lat : lat, lon: co ? co.lon : lon, d: co ? km(lat, lon, co.lat, co.lon) : r / 1000 });
+      }
+    } catch (e) { /* offline or Commons busy: show none */ }
+    out.sort((a, b) => a.d - b.d || b.y - a.y);
+    out = out.slice(0, 30);
+    todayCache.set(key, out);
+    return out;
+  }
+
+  // then and now side by side
+  let cmp = null;
+  async function openCompare() {
+    const p = filtered()[vk].p;
+    $('v-today').disabled = true;
+    let now = await todayNear(p.lat, p.lon, 300);
+    if (!now.length) now = await todayNear(p.lat, p.lon, 800);
+    $('v-today').disabled = false;
+    if (!now.length) { toast(t('noToday')); return; }
+    cmp = { p, now, k: 0 };
+    $('c-old').src = p.th;
+    $('c-old-cap').innerHTML = `<b>${esc(p.y || t('around', p.dec))} · ${esc(p.place || p.name)}</b>${credit(p)}`;
+    $('c-strip').innerHTML = now.length > 1 ? now.map((x, i) => `<button data-i="${i}"${i ? '' : ' class="on"'}><img loading="lazy" src="${esc(thumb(x.th, 330))}" alt="" /></button>`).join('') : '';
+    showNow(0);
+    $('viewer').querySelector('figure').hidden = true;
+    $('compare').hidden = false;
+    mdHit('compare');
+  }
+  function showNow(i) {
+    const x = cmp.now[i];
+    cmp.k = i;
+    $('c-new').src = x.th;
+    $('c-new-cap').innerHTML = `<b>${esc(x.y)} · ${esc(x.name)}</b>${credit(x)}`;
+    [...$('c-strip').children].forEach((b, j) => b.classList.toggle('on', j === i));
+  }
+  $('v-today').addEventListener('click', openCompare);
+  $('c-strip').addEventListener('click', (e) => { const b = e.target.closest('button[data-i]'); if (b) showNow(+b.dataset.i); });
+  $('c-back').addEventListener('click', () => { $('compare').hidden = true; $('viewer').querySelector('figure').hidden = false; });
   $('grid').addEventListener('click', (e) => { const b = e.target.closest('button[data-k]'); if (b) openViewer(+b.dataset.k); });
   $('v-prev').addEventListener('click', () => openViewer(vk - 1));
   $('v-next').addEventListener('click', () => openViewer(vk + 1));
@@ -315,6 +398,14 @@
     [...$('decades').children].forEach((x) => x.classList.toggle('on', x === b));
     $('grid').scrollTop = 0;
     renderGrid();
+    if (view.dec === 'today' && !view.today && view.center) {
+      const v = view;
+      todayNear(v.center.lat, v.center.lon, v.center.r).then((list) => {
+        v.today = list.map((p) => ({ p, today: true }));
+        if (view === v && view.dec === 'today') renderGrid();
+      });
+      mdHit('today');
+    }
   });
   $('more').addEventListener('click', () => { view.shown += PAGE; renderGrid(); });
   $('p-close').addEventListener('click', closePanel);

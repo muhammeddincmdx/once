@@ -19,7 +19,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Young+Serif&family=Instrument+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="/vendor/maplibre-gl.css" />
-  <link rel="stylesheet" href="/style.css?v=2" />
+  <link rel="stylesheet" href="/style.css?v=3" />
   <script type="application/ld+json">{"@context":"https://schema.org","@type":"WebApplication","name":"Once","url":"https://once.mdworks.dev/","applicationCategory":"EducationalApplication","operatingSystem":"Any","description":"Old photographs of the world's cities on a map, from the 1850s to the 1960s, freely licensed from Wikimedia Commons.","offers":{"@type":"Offer","price":"0","priceCurrency":"USD"}}</script>
   <script async src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-5011839648327891" crossorigin="anonymous"></script>
 </head>
@@ -72,9 +72,17 @@
         <span id="v-meta"></span>
         <span class="v-desc" id="v-desc"></span>
         <span class="v-credit" id="v-credit"></span>
-        <span class="v-actions"><button class="chip" id="v-map" data-t="onMap">Show on map</button></span>
+        <span class="v-actions"><button class="chip" id="v-map" data-t="onMap">Show on map</button> <button class="chip" id="v-today" data-t="todayHere" hidden>Today here</button></span>
       </figcaption>
     </figure>
+    <div class="compare" id="compare" hidden>
+      <div class="pair">
+        <figure><small data-t="then">Then</small><img id="c-old" alt="" /><figcaption id="c-old-cap"></figcaption></figure>
+        <figure><small data-t="now">Now</small><img id="c-new" alt="" /><figcaption id="c-new-cap"></figcaption></figure>
+      </div>
+      <div class="strip" id="c-strip"></div>
+      <button class="chip" id="c-back" data-t="back">Back to the photo</button>
+    </div>
     <button class="nav next" id="v-next" aria-label="Next photo">›</button>
   </div>
 
@@ -89,6 +97,6 @@
   <noscript><p style="padding:24px">Once shows old photographs of the world's cities on a map. It needs JavaScript.</p></noscript>
   <script>window.mdHit=function(k){try{navigator.sendBeacon("https://mdworks.dev/api/hit",JSON.stringify({s:location.hostname,p:location.pathname,r:document.referrer,k:k}))}catch(e){}};mdHit()</script>
   <script src="/vendor/maplibre-gl.js"></script>
-  <script src="/app.js?v=3"></script>
+  <script src="/app.js?v=7"></script>
 </body>
 </html>
