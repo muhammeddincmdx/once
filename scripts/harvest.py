@@ -63,6 +63,7 @@ PEOPLE = re.compile(r"\b(award\w*|ceremon\w*|portrait\w*|presentation|meeting|vi
                     r"ödül\w*|tören\w*|ziyaret\w*|heyet\w*|erkan\w*|düğün\w*|cenaze\w*|"
                     r"remise|décoration|cérémonie|portrait de|mariage|obsèques|inauguration|einweihung|hochzeit|besuch|empfang|"
                     r"soldiers?|troops|army|military|parade|procession|march past|servants|workers|pope|papal|training|drill|"
+                    r"family|children|kinderen|familie|gezin|famille|hommes|enfants|kinder|familia|niños|bambini|famiglia|"
                     # Dutch, Polish, Spanish, Portuguese, Italian, Hungarian
                     r"bezoek|ontvangst|plechtigheid|optocht|militairen|soldaten|portret|aangeboden|overschot|begrafenis|huwelijk|bedienden|paus|"
                     r"święt\w*|uroczyst\w*|wizyt\w*|żołnierz\w*|pogrzeb|ślub|zjazd|oddział\w*|"
@@ -414,7 +415,7 @@ def run() -> None:
         index[s] = {"slug": s, "name": c["name"], "cc": c["cc"], "lat": c["lat"], "lon": c["lon"], "n": len(photos),
                     "pins": sum(1 for p in photos if "lat" in p), "from": decs[0], "to": decs[-1]}
         state["done"].append(c["name"])
-        state.setdefault("checked4", []).append(s)
+        state.setdefault("checked5", []).append(s)
         print(f"  {c['name']}: {len(photos)} photos, {index[s]['pins']} with a pin, {decs[0]}-{decs[-1]}", flush=True)
         (PUB / "cities.json").write_text(json.dumps(sorted(index.values(), key=lambda x: -x["n"]), ensure_ascii=False, separators=(",", ":")), "utf-8")
         STATE.write_text(json.dumps(state, ensure_ascii=False), "utf-8")
@@ -423,14 +424,14 @@ def run() -> None:
 def repin_old() -> None:
     STATE.parent.mkdir(exist_ok=True)
     state = json.loads(STATE.read_text("utf-8")) if STATE.exists() else {"done": [], "empty": []}
-    done = set(state.setdefault("checked4", []))
+    done = set(state.setdefault("checked5", []))
     index = json.loads((PUB / "cities.json").read_text("utf-8")) if (PUB / "cities.json").exists() else []
     for c in [c for c in index if c["slug"] not in done][:REPIN_PER_RUN]:
         gained = repin(c)
         photos = json.loads((PUB / "city" / f"{c['slug']}.json").read_text("utf-8"))
         c["pins"] = sum(1 for p in photos if "lat" in p)
         c["n"] = len(photos)
-        state["checked4"].append(c["slug"])
+        state["checked5"].append(c["slug"])
         if c["n"] < MIN_FILES:   # mostly people, not the place: the city goes until better photos turn up
             (PUB / "city" / f"{c['slug']}.json").unlink()
             index = [x for x in index if x["slug"] != c["slug"]]
