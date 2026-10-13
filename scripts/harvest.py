@@ -64,6 +64,9 @@ PEOPLE = re.compile(r"\b(award\w*|ceremon\w*|portrait\w*|presentation|meeting|vi
                     r"remise|décoration|cérémonie|portrait de|mariage|obsèques|inauguration|einweihung|hochzeit|besuch|empfang|"
                     r"soldiers?|troops|army|military|parade|procession|march past|servants|workers|pope|papal|training|drill|"
                     r"family|children|kinderen|familie|gezin|famille|hommes|enfants|kinder|familia|niños|bambini|famiglia|"
+                    # "types" of people, costumes and rituals: the studio pictures sold as views of the city
+                    r"dervish\w*|derviş\w*|derviche\w*|costumes?|kost[uü]m\w*|types? (de|of|turcs?|orientaux)|harem|odalisque|ladies|lady|women|woman|girls?|boys?|crowds?|foule|kalabal[iı]k|vrouw\w*|mannen|meisjes?|jongens?|frauen|femmes?|kad[iı]n\w*|"
+                    r"vendors?|sellers?|marchands?|porters?|hamal\w*|beggars?|musicians?|dancers?|wrestlers?|janissar\w*|eunuchs?|"
                     # Dutch, Polish, Spanish, Portuguese, Italian, Hungarian
                     r"bezoek|ontvangst|plechtigheid|optocht|militairen|soldaten|portret|aangeboden|overschot|begrafenis|huwelijk|bedienden|paus|"
                     r"święt\w*|uroczyst\w*|wizyt\w*|żołnierz\w*|pogrzeb|ślub|zjazd|oddział\w*|"
@@ -74,6 +77,42 @@ PEOPLE = re.compile(r"\b(award\w*|ceremon\w*|portrait\w*|presentation|meeting|vi
 PEOPLE_CAT = re.compile(r"^(people|men|women|children|groups of people|crowds|soldiers|military|parades|processions|ceremonies|funerals|weddings|events|visits|portraits|popes?|royal|state visits)\b|"
                         r"\b(portraits|ceremonies|parades|processions|funerals|weddings|state visits|military personnel)\b", re.I)
 PLACE_SUB = re.compile(r"^Category:(.+?) in the (1[89]\d0s)$")
+
+# Old views of some cities sit outside the "<City> in the 1890s" categories: in the work of the photographers who
+# sold them (Sébah & Joaillier, Abdullah Frères...) and in scanned albums (Gallica, the Library of Congress's
+# Abdul Hamid II albums), all public domain on Commons. Each source: category, how deep to follow its
+# sub-categories, and the decade to fall back on when a photo carries no date (the years the photographer worked).
+EXTRA = {
+    "Istanbul": {
+        "names": r"istanbul|i̇stanbul|constantinop|konstantinop|costantinopoli|stamboul|stambul|pera\b|galata|scutari|[uü]sk[uü]dar|"
+                 r"bosph|bospor|bo[gğ]azi[cç]i|golden horn|corne d.or|hali[cç]|ey[uü]p|beyo[gğ]lu|kad[iı]k[oö]y|hagia sophia|"
+                 r"sainte.sophie|st\.? sophia|aya ?sofya|ayasofya|yeni cami|s[uü]leymaniye|dolmabah[cç]e|y[iı]ld[iı]z|topkap[iı]|"
+                 r"seraglio|s[ée]rail|sultanahmet|blue mosque|mosqu[ée]e? (bleue|d.ahmed)|tophane|be[sş]ikta[sş]|ortak[oö]y|rumeli ?hisar|"
+                 r"anadolu ?hisar|kuleli|bebek|emin[oö]n[uü]|sirkeci|kumkap[iı]|fatih|eminonu|hippodrom",
+        # the same photographers and albums show other Ottoman cities too
+        "not": r"sk[oö]p(je|lje)|[uü]sk[uü]p|tiflis|tbilisi|smyrn|izmir|salonique|saloni[ck]|thessalon|bursa|brousse|edirne|andrinople|adrianople|"
+               r"cairo|le caire|egypt|[ée]gypte|jerusalem|j[ée]rusalem|damas|beirut|beyrouth|athens|ath[èe]nes|tr[ée]bizonde|trabzon|baalbek|"
+               r"palestin|syria|syrie|bagdad|baghdad|aleppo|alep|konya|ankara|angora|sofia|plovdiv|bucarest|belgrad|sarajevo|crimea|odessa|"
+               r"macedonia|kosovo|montenegro|albania|serbia|bulgaria|greece|bitola|monastir|veles|mitrovica|shkod[eë]?r|podgorica|prizren|"
+               r"new york|london|paris theat|asie centrale|persan|teheran|t[ée]h[ée]ran|nubia|luxor|karnak|alexandri",
+        "sources": [
+            ("Sebah & Joaillier", 2, "1890s"),
+            ("Pascal Sebah", 2, "1870s"),
+            ("Abdullah frères", 2, "1880s"),
+            ("Photographs by Basile Kargopoulo", 1, "1870s"),
+            ("Photographs by Boghos Tarkulian", 1, "1900s"),
+            ("Constantinople by James Robertson", 1, "1850s"),
+            ("Panorama of Constantinople by Guillaume Berggren (1880s)", 0, "1880s"),
+            ("Guillaume Berggren", 2, "1880s"),
+            ("Souvenir de Constantinople", 0, "1890s"),
+        ],
+        # scanned albums (Gallica's are named "... - btv1b...") and single files, found by Commons search; no fallback decade
+        "albums": ["Constantinople btv1b", "Istanboul btv1b", "Stamboul btv1b", "Bosphore btv1b"],
+        "search": ["Constantinople photograph", "Stamboul photograph", "Konstantinopel Photographie", "Constantinople albumen", "Constantinople stereograph", "Istanbul 1890", "Istanbul 1900", "Istanbul 1910"],
+    },
+}
+MAX_FILES_EXTRA = 1500     # a city with an EXTRA entry may keep this many in all
+PER_DECADE_EXTRA = 220
 
 
 def call(base: str, **params) -> dict:
@@ -181,6 +220,57 @@ def collect(city: str) -> list[dict]:
     return list(files.values())
 
 
+def collect_extra(city: str) -> list[dict]:
+    """Files from the city's EXTRA sources, following sub-categories (albums, places) a level or two down."""
+    files: dict[str, dict] = {}
+    for cat, depth, dec in EXTRA[city]["sources"]:
+        seen, level = set(), [f"Category:{cat}"]
+        for d in range(depth + 1):
+            nxt = []
+            for c in level:
+                if c in seen:
+                    continue
+                seen.add(c)
+                for f in members(c, "file", 2000):
+                    t = f["title"]
+                    if re.search(r"\.(jpe?g|tiff?|png)$", t, re.I) and not NOT_PHOTO.search(t):
+                        files.setdefault(t, {"title": t, "pageid": f["pageid"], "dec": dec})
+                if d < depth:
+                    nxt += [s["title"] for s in members(c, "subcat", 300) if not NOT_PHOTO.search(s["title"]) and not PEOPLE_CAT.search(s["title"][9:])]
+            level = nxt
+        print(f"    {cat}: {len(files)} files so far", flush=True)
+    for q in EXTRA[city].get("albums", []):
+        for hit in search(q, 14, 50):
+            for f in members(hit, "file", 600):
+                if re.search(r"\.(jpe?g|tiff?|png)$", f["title"], re.I) and not NOT_PHOTO.search(f["title"]):
+                    files.setdefault(f["title"], {"title": f["title"], "pageid": f["pageid"], "dec": ""})
+        print(f"    albums '{q}': {len(files)} files so far", flush=True)
+    for q in EXTRA[city].get("search", []):
+        for t in search(q + " filetype:bitmap", 6, 1000):
+            if not NOT_PHOTO.search(t):
+                files.setdefault(t, {"title": t, "pageid": 0, "dec": ""})
+        print(f"    search '{q}': {len(files)} files so far", flush=True)
+    return list(files.values())
+
+
+def search(q: str, ns: int, limit: int) -> list[str]:
+    out, cont = [], {}
+    while len(out) < limit:
+        d = call(COMMONS, action="query", list="search", srsearch=q, srnamespace=str(ns), srlimit="500", **cont)
+        out += [x["title"] for x in d.get("query", {}).get("search", [])]
+        if "continue" not in d:
+            break
+        cont = d["continue"]
+    return out[:limit]
+
+
+def in_city(photos: list[dict], city: str) -> list[dict]:
+    """A photographer worked in many places: keep the photos whose title, caption or categories name this city."""
+    names, other = re.compile(EXTRA[city]["names"], re.I), re.compile(EXTRA[city].get("not", r"^$"), re.I)
+    text = lambda p: " ".join([p["title"], p.get("name", ""), p.get("desc", ""), *p.get("cats", [])])
+    return [p for p in photos if p.get("dec") in DECADES and names.search(text(p)) and not other.search(text(p))]
+
+
 def describe(files: list[dict]) -> list[dict]:
     """Licence, author, date, size, thumbnail and own coordinates; drops anything not freely licensed."""
     keep = []
@@ -209,7 +299,7 @@ def describe(files: list[dict]) -> list[dict]:
             y = re.search(r"\b(18[3-9]\d|19[0-6]\d)\b", when)
             if y and "y" not in f:
                 f["y"] = int(y.group(1))
-            if f.get("y") and not str(f["y"]).startswith(f["dec"][:3]):
+            if f.get("y") and (not f["dec"] or not str(f["y"]).startswith(f["dec"][:3])):
                 f["dec"] = f"{str(f['y'])[:3]}0s"   # the file's own date wins over the category
             f.update({
                 "th": info["thumburl"].split("?")[0], "w": info.get("thumbwidth"), "h": info.get("thumbheight"),
@@ -224,8 +314,8 @@ def describe(files: list[dict]) -> list[dict]:
     return keep
 
 
-def spread(photos: list[dict]) -> list[dict]:
-    """At most PER_DECADE per decade, placed photos first, so every era of the city shows up."""
+def spread(photos: list[dict], per: int = PER_DECADE, most: int = MAX_FILES_PER_CITY) -> list[dict]:
+    """At most `per` photos a decade, placed photos first, so every era of the city shows up."""
     by_dec: dict[str, list[dict]] = {}
     for p in photos:
         if p["dec"] in DECADES:
@@ -233,8 +323,8 @@ def spread(photos: list[dict]) -> list[dict]:
     out = []
     for dec in sorted(by_dec):
         group = sorted(by_dec[dec], key=lambda p: ("lat" not in p and not p.get("place"), p.get("y") or 0))
-        out += group[:PER_DECADE]
-    return out[:MAX_FILES_PER_CITY]
+        out += group[:per]
+    return out[:most]
 
 
 def place_coords(places: set[str]) -> dict[str, tuple[float, float]]:
@@ -341,6 +431,65 @@ def pin(photos: list[dict], city: dict) -> None:
                 p.pop(k, None)
 
 
+# a city, a country or an empire is not a place in the city to pin a photo on
+NOT_LANDMARK = {"Q515", "Q1549591", "Q5119", "Q1637706", "Q200250", "Q6256", "Q3624078", "Q3024240", "Q48349", "Q1620908",
+                "Q1250464", "Q15284", "Q1093829", "Q148837", "Q2264924", "Q7275", "Q133442", "Q1307214", "Q82794", "Q107390"}
+
+
+def landmarks(city: dict, km: int = 20) -> list[tuple[re.Pattern, str, float, float]]:
+    """Notable places around the city with coordinates and their names in several languages, longest names first."""
+    q = f"""SELECT ?item ?name ?coord ?type WHERE {{
+      SERVICE wikibase:around {{ ?item wdt:P625 ?coord. bd:serviceParam wikibase:center "Point({city['lon']} {city['lat']})"^^geo:wktLiteral .
+        bd:serviceParam wikibase:radius "{km}" . }}
+      ?item wikibase:sitelinks ?links. FILTER(?links >= 4)
+      OPTIONAL {{ ?item wdt:P31 ?type }}
+      {{ ?item rdfs:label ?name }} UNION {{ ?item skos:altLabel ?name }}
+      FILTER(LANG(?name) IN ("en", "tr", "fr", "de", "nl", "it"))
+    }}"""
+    url = "https://query.wikidata.org/sparql?" + urllib.parse.urlencode({"query": q, "format": "json"})
+    try:
+        rows = json.loads(urllib.request.urlopen(urllib.request.Request(url, headers=UA), timeout=120).read())["results"]["bindings"]
+    except Exception:
+        return []
+    city_names = re.compile(EXTRA.get(city["name"], {}).get("names", re.escape(city["name"])), re.I)
+    items: dict[str, dict] = {}
+    for r in rows:
+        it = items.setdefault(r["item"]["value"], {"names": set(), "types": set(), "coord": r["coord"]["value"]})
+        it["names"].add(r["name"]["value"].strip())
+        if "type" in r:
+            it["types"].add(r["type"]["value"].rsplit("/", 1)[-1])
+    out, seen = [], set()
+    for it in items.values():
+        # the city itself under any of its names ("Constantinople", "Istanboel"), and countries, empires, districts
+        if it["types"] & NOT_LANDMARK or any(city_names.fullmatch(n) for n in it["names"]):
+            continue
+        lon, lat = map(float, re.findall(r"-?[\d.]+", it["coord"])[:2])
+        for name in it["names"]:
+            # short or generic names ("Bridge", "Pera") match too much; long ones are treaties and the like
+            if not 7 <= len(name) <= 50 or name.lower() in seen or re.search(r"district|province|metropolitan|municipality|il[cç]esi|\bili\b|empire|rijk|reich|empire|convention", name, re.I):
+                continue
+            seen.add(name.lower())
+            out.append((re.compile(r"(?<!\w)" + re.escape(name).replace(r"\ ", r"[\s-]+") + r"(?!\w)", re.I), name, round(lat, 6), round(lon, 6)))
+    out.sort(key=lambda x: -len(x[1]))
+    return out
+
+
+def pin_by_name(photos: list[dict], city: dict) -> int:
+    """Pin a photo whose title names a landmark ("Galata Bridge", "Süleymaniye Mosque"); its caption only if the title names none."""
+    marks, n = landmarks(city), 0
+    for p in photos:
+        if "lat" in p:
+            continue
+        for text in (p.get("name", "") + " " + p["title"][5:], p.get("desc", "")[:200]):
+            hit = next((m for m in marks if m[0].search(text)), None)
+            if hit:
+                p["lat"], p["lon"], p["pin"] = hit[2], hit[3], "name"
+                p.setdefault("place", hit[1])
+                n += 1
+                break
+    return n
+
+
 def repin(city: dict) -> int:
     """For a city collected before these rules: read every photo's categories, drop people photos, pin what we can."""
     path = PUB / "city" / f"{city['slug']}.json"
@@ -445,7 +594,37 @@ def repin_old() -> None:
         STATE.write_text(json.dumps(state, ensure_ascii=False), "utf-8")
 
 
+def add_extra() -> None:
+    """Once per city in EXTRA (and again when its sources change): add the photos from its other sources."""
+    state = json.loads(STATE.read_text("utf-8")) if STATE.exists() else {"done": [], "empty": []}
+    index = json.loads((PUB / "cities.json").read_text("utf-8")) if (PUB / "cities.json").exists() else []
+    known = {c["name"]: c for c in index}
+    for name, conf in EXTRA.items():
+        key = f"{name}:{len(conf['sources'])}:{len(conf.get('albums', []))}:{len(conf.get('search', []))}"
+        if key in state.setdefault("extra", []) or name not in known:
+            continue
+        c = known[name]
+        path = PUB / "city" / f"{c['slug']}.json"
+        old = json.loads(path.read_text("utf-8"))
+        have = {p["title"] for p in old}
+        new = [p for p in without_people(in_city(describe([f for f in collect_extra(name) if f["title"] not in have]), name))]
+        pin(new, c)
+        pin_by_name(old + new, c)
+        photos = spread(old + new, PER_DECADE_EXTRA, MAX_FILES_EXTRA)
+        photos.sort(key=lambda p: (p["dec"], p.get("y") or 0))
+        out = [{k: p[k] for k in ("title", "th", "w", "h", "dec", "y", "place", "lat", "lon", "pin", "lic", "by", "name", "desc", "src") if k in p}
+               for p in photos]
+        path.write_text(json.dumps(out, ensure_ascii=False, separators=(",", ":")), "utf-8")
+        decs = sorted({p["dec"] for p in out})
+        c.update({"n": len(out), "pins": sum(1 for p in out if "lat" in p), "from": decs[0], "to": decs[-1]})
+        state["extra"].append(key)
+        print(f"  {name}: {len(new)} photos from other sources, {c['n']} in all, {c['pins']} with a pin", flush=True)
+        (PUB / "cities.json").write_text(json.dumps(sorted(index, key=lambda x: -x["n"]), ensure_ascii=False, separators=(",", ":")), "utf-8")
+        STATE.write_text(json.dumps(state, ensure_ascii=False), "utf-8")
+
+
 if __name__ == "__main__":
     run()
     repin_old()
+    add_extra()
     build_index()
