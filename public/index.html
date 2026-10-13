@@ -19,7 +19,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Young+Serif&family=Instrument+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="/vendor/maplibre-gl.css" />
-  <link rel="stylesheet" href="/style.css?v=3" />
+  <link rel="stylesheet" href="/style.css?v=4" />
   <script type="application/ld+json">{"@context":"https://schema.org","@type":"WebApplication","name":"Once","url":"https://once.mdworks.dev/","applicationCategory":"EducationalApplication","operatingSystem":"Any","description":"Old photographs of the world's cities on a map, from the 1850s to the 1960s, freely licensed from Wikimedia Commons.","offers":{"@type":"Offer","price":"0","priceCurrency":"USD"}}</script>
   <script async src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-5011839648327891" crossorigin="anonymous"></script>
 </head>
@@ -54,6 +54,7 @@
         <small class="kicker" id="p-kicker"></small>
         <h2 id="p-title"></h2>
         <p class="p-sub" id="p-sub"></p>
+        <button class="go-walk" id="p-walk" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="13" cy="4" r="2"/><path d="M10.5 21l2-6 3 3v4M8 12l2.5-4.5 4 1.5 2 3.5M10.5 7.5 8.5 14"/></svg><span data-t="walk">Walk the city</span></button>
       </div>
       <button class="x" id="p-close" aria-label="Close">×</button>
     </div>
@@ -73,7 +74,7 @@
         <span id="v-meta"></span>
         <span class="v-desc" id="v-desc"></span>
         <span class="v-credit" id="v-credit"></span>
-        <span class="v-actions"><button class="chip" id="v-map" data-t="onMap">Show on map</button> <button class="chip" id="v-today" data-t="todayHere" hidden>Today here</button></span>
+        <span class="v-actions"><button class="chip" id="v-map" data-t="onMap">Show on map</button> <button class="chip" id="v-today" data-t="todayHere" hidden>Today here</button> <button class="chip" id="v-walk" data-t="walkHere" hidden>Walk from here</button></span>
       </figcaption>
     </figure>
     <div class="compare" id="compare" hidden>
@@ -87,6 +88,26 @@
     <button class="nav next" id="v-next" aria-label="Next photo">›</button>
   </div>
 
+  <section class="walk" id="walk" hidden aria-live="polite">
+    <div class="w-bg" id="w-bg"></div>
+    <div class="w-photo"><img id="w-img" alt="" /></div>
+    <div class="w-top">
+      <div><small class="kicker" id="w-kicker"></small><h2 id="w-title"></h2><p class="w-meta" id="w-meta"></p></div>
+      <button class="x" id="w-close" aria-label="Close">×</button>
+    </div>
+    <div class="w-bottom">
+      <div class="w-years" id="w-years"></div>
+      <div class="w-controls">
+        <button class="chip" id="w-back">‹ <span data-t="prevStop">Back</span></button>
+        <button class="chip gold" id="w-auto"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg><span data-t="auto">Auto walk</span></button>
+        <button class="chip" id="w-next"><span data-t="nextStop">Next stop</span> ›</button>
+      </div>
+      <small class="w-label" id="w-near-label" data-t="walkOn">Walk on</small>
+      <div class="w-near" id="w-near"></div>
+      <span class="w-credit" id="w-credit"></span>
+    </div>
+  </section>
+
   <div class="toast" id="toast" role="status" hidden></div>
 
   <footer class="credit">
@@ -98,6 +119,6 @@
   <noscript><p style="padding:24px">Once shows old photographs of the world's cities on a map. It needs JavaScript.</p></noscript>
   <script>window.mdHit=function(k){try{navigator.sendBeacon("https://mdworks.dev/api/hit",JSON.stringify({s:location.hostname,p:location.pathname,r:document.referrer,k:k}))}catch(e){}};mdHit()</script>
   <script src="/vendor/maplibre-gl.js"></script>
-  <script src="/app.js?v=9"></script>
+  <script src="/app.js?v=10"></script>
 </body>
 </html>

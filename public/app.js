@@ -17,6 +17,8 @@
       nearest: (name, km) => `No old photos right here yet. The nearest are in ${name}, ${km} away.`,
       go: 'Open', locating: 'Finding where you are…', noLocation: 'Your location is not available. Search a city instead.',
       by: 'Photo', on: 'Wikimedia Commons', unknownYear: 'year unknown', around: (y) => `around ${y}`, kmAway: (km) => `${km} from your pin`,
+      walk: 'Walk the city', walkHere: 'Walk from here', auto: 'Auto walk', pause: 'Pause', nextStop: 'Next stop', prevStop: 'Back', walkOn: 'Walk on',
+      stopN: (n, all) => `stop ${n} of ${all}`, walkDone: 'You have seen every spot of this city.', noWalk: 'Too few photos with a known spot here to walk.',
       today: 'Today', todayHere: 'Today here', satView: 'Satellite', mapView: 'Map', back: 'Back to the photo', then: 'Then', now: 'Now', lookingToday: 'Looking for recent photos of this place…', noToday: 'No recent photos of this spot on Wikimedia Commons yet.',
     },
     tr: {
@@ -29,6 +31,8 @@
       nearest: (name, km) => `Burada henüz eski fotoğraf yok. En yakını ${name}, ${km} uzakta.`,
       go: 'Aç', locating: 'Konumun bulunuyor…', noLocation: 'Konumuna ulaşılamadı. Onun yerine bir şehir ara.',
       by: 'Fotoğraf', on: 'Wikimedia Commons', unknownYear: 'yılı bilinmiyor', around: (y) => `${y} civarı`, kmAway: (km) => `iğnenden ${km} uzakta`,
+      walk: 'Şehri gez', walkHere: 'Buradan gez', auto: 'Otomatik gez', pause: 'Durdur', nextStop: 'Sonraki durak', prevStop: 'Geri', walkOn: 'Buradan yürü',
+      stopN: (n, all) => `${all} noktadan ${n}.`, walkDone: 'Bu şehrin bütün noktalarını gezdin.', noWalk: 'Burada gezilecek kadar yeri belli fotoğraf yok.',
       today: 'Bugün', todayHere: 'Burası bugün', satView: 'Uydu', mapView: 'Harita', back: 'Fotoğrafa dön', then: 'O zaman', now: 'Şimdi', lookingToday: 'Buranın yeni fotoğrafları aranıyor…', noToday: "Wikimedia Commons'ta bu noktanın yeni fotoğrafı henüz yok.",
     },
   };
@@ -91,6 +95,9 @@
     map.addLayer({ id: 'city-dots', type: 'circle', source: 'cities', maxzoom: 9,
       paint: { 'circle-color': '#d9a54a', 'circle-opacity': 0.9, 'circle-stroke-color': '#1b1713', 'circle-stroke-width': 1.5,
         'circle-radius': ['interpolate', ['linear'], ['get', 'n'], 25, 5, 600, 13] } });
+    map.addSource('walk', { type: 'geojson', data: EMPTY });
+    map.addLayer({ id: 'walk', type: 'line', source: 'walk', layout: { 'line-cap': 'round', 'line-join': 'round' },
+      paint: { 'line-color': '#e8b25a', 'line-width': 4, 'line-opacity': 0.9, 'line-dasharray': [1.2, 1.6] } });
     map.addLayer({ id: 'clusters', type: 'circle', source: 'pins', filter: ['has', 'point_count'], minzoom: 7,
       paint: { 'circle-color': '#1b1713', 'circle-opacity': 0.9, 'circle-stroke-color': '#e8b25a', 'circle-stroke-width': 2,
         'circle-radius': ['step', ['get', 'point_count'], 8, 5, 11, 20, 15] } });
@@ -166,6 +173,7 @@
       decs.map((d) => `<button data-dec="${d}">${d} <small>${counts[d]}</small></button>`).join('') +
       (center ? `<button data-dec="today">${esc(t('today'))}</button>` : '');
     $('decades').hidden = decs.length < 2 && !center;
+    $('p-walk').hidden = !items.some((x) => 'lat' in x.p);
     $('panel').hidden = false;
     $('grid').scrollTop = 0;
     renderGrid();
@@ -250,6 +258,11 @@
 
   /* ---------- clicks on the map ---------- */
   map.on('click', async (e) => {
+    if (walk) {   // while walking, a tap on the map goes to the nearest spot
+      const k = nearestStop(walk.stops, { lat: e.lngLat.lat, lon: e.lngLat.lng });
+      if (km(e.lngLat.lat, e.lngLat.lng, walk.stops[k].lat, walk.stops[k].lon) < 0.6) { setAuto(false); goStop(k); }
+      return;
+    }
     const box = [[e.point.x - 10, e.point.y - 10], [e.point.x + 10, e.point.y + 10]];
     const hits = map.queryRenderedFeatures(box, { layers: LAYERS.filter((l) => map.getLayer(l)) });
     const cluster = hits.find((f) => f.layer.id === 'clusters');
@@ -335,6 +348,7 @@
     $('v-credit').innerHTML = credit(p);
     $('v-map').hidden = !('lat' in p);
     $('v-today').hidden = !('lat' in p) || p.dec === 'today';
+    $('v-walk').hidden = !('lat' in p) || p.dec === 'today';
     $('compare').hidden = true;
     $('viewer').querySelector('figure').hidden = false;
     $('viewer').hidden = false;
@@ -416,6 +430,14 @@
     focusAt(p.lat, p.lon);
   });
   document.addEventListener('keydown', (e) => {
+    if (walk && $('viewer').hidden) {
+      if (e.target.closest && e.target.closest('input')) return;
+      if (e.key === 'Escape') endWalk();
+      if (e.key === 'ArrowRight') { setAuto(false); forward(); }
+      if (e.key === 'ArrowLeft' && walk.back.length) { setAuto(false); goStop(walk.back.pop(), 0, true); }
+      if (e.key === ' ') { e.preventDefault(); setAuto(!walk.auto); }
+      return;
+    }
     if ($('viewer').hidden) { if (e.key === 'Escape' && !$('panel').hidden) closePanel(); return; }
     if (e.key === 'Escape') $('viewer').hidden = true;
     if (e.key === 'ArrowLeft') openViewer(vk - 1);
@@ -441,6 +463,180 @@
   $('p-close').addEventListener('click', closePanel);
   $('layer').addEventListener('change', (e) => setLayer(e.target.checked));
   $('basemap').addEventListener('click', () => setBase(base === 'sat' ? 'map' : 'sat'));
+
+  /* ---------- walk: the city stop by stop, the map following ---------- */
+  // A stop is a spot with one or more photos (within 40 m). "Next" goes to the nearest spot not seen yet; the arrows
+  // offer the nearest spot in each direction, like the arrows of a street view. Auto walk shows a stop's photos from
+  // old to new, then moves on.
+  let walk = null;
+  const AUTO_MS = 7000;
+  const yearOf = (p) => p.y || +String(p.dec).slice(0, 4) || 0;
+  function bearing(a, b) {
+    const r = Math.PI / 180;
+    const y = Math.sin((b.lon - a.lon) * r) * Math.cos(b.lat * r);
+    const x = Math.cos(a.lat * r) * Math.sin(b.lat * r) - Math.sin(a.lat * r) * Math.cos(b.lat * r) * Math.cos((b.lon - a.lon) * r);
+    return (Math.atan2(y, x) / r + 360) % 360;
+  }
+  function stopsOf(slug, data) {
+    const stops = [];
+    data.forEach((p, i) => {
+      if (!('lat' in p)) return;
+      let s = stops.find((st) => km(st.lat, st.lon, p.lat, p.lon) < 0.04);
+      if (!s) stops.push(s = { lat: p.lat, lon: p.lon, items: [] });
+      s.items.push({ slug, i, p });
+    });
+    stops.forEach((s) => {
+      s.items.sort((a, b) => yearOf(a.p) - yearOf(b.p));
+      const named = s.items.find((x) => x.p.place);
+      s.name = named ? named.p.place : s.items[0].p.name;
+    });
+    return stops;
+  }
+  const nearestStop = (stops, pt) => stops.reduce((b, s, k) => (km(pt.lat, pt.lon, s.lat, s.lon) < km(pt.lat, pt.lon, stops[b].lat, stops[b].lon) ? k : b), 0);
+
+  async function startWalk(slug, from, pick) {
+    const c = bySlug(slug);
+    if (!c) return;
+    const data = await cityData(slug);
+    const stops = stopsOf(slug, data);
+    if (stops.length < 3) { toast(t('noWalk')); return; }
+    const at = nearestStop(stops, from || oldCenter(data, c));
+    walk = { slug, city: c.name, stops, at: -1, k: 0, seen: new Set(), trail: [], back: [], auto: false, timer: 0 };
+    $('panel').hidden = true;
+    $('viewer').hidden = true;
+    $('intro').hidden = true;
+    $('walk').hidden = false;
+    document.body.classList.add('walking');
+    const j = pick == null ? 0 : stops[at].items.findIndex((x) => x.i === pick);
+    goStop(at, Math.max(0, j));
+    mdHit('walk');
+  }
+  function endWalk() {
+    if (!walk) return;
+    const w = walk;
+    clearTimeout(w.timer);
+    walk = null;
+    $('walk').hidden = true;
+    document.body.classList.remove('walking');
+    const src = map.getSource('walk');
+    if (src) src.setData(EMPTY);
+    openCity(w.slug);
+  }
+  function goStop(k, j = 0, back = false) {
+    const w = walk;
+    if (!w || k == null) return;
+    if (w.at >= 0 && k !== w.at && !back) w.back.push(w.at);
+    w.at = k;
+    w.k = j;
+    w.seen.add(k);
+    if (w.trail[w.trail.length - 1] !== k) w.trail.push(k);
+    const s = w.stops[k];
+    showWalkPhoto();
+    renderNear();
+    const src = map.getSource('walk');
+    if (src) src.setData(w.trail.length > 1 ? { type: 'Feature', geometry: { type: 'LineString', coordinates: w.trail.map((n) => [w.stops[n].lon, w.stops[n].lat]) } } : EMPTY);
+    focusAt(s.lat, s.lon);
+    map.flyTo({ center: [s.lon, s.lat], zoom: 16, duration: 1500, essential: true,
+      padding: mobile ? { top: innerHeight * 0.62, bottom: 8, left: 8, right: 8 } : { left: Math.min(innerWidth * 0.6, innerWidth - 340), top: 40, bottom: 40, right: 40 } });
+    history.replaceState(null, '', `#w=${w.slug}@${s.lat.toFixed(5)},${s.lon.toFixed(5)}`);
+  }
+  function showPhotoIn(p, when) {
+    const img = $('w-img');
+    img.classList.remove('kb');
+    void img.offsetWidth;   // restart the slow zoom
+    img.src = p.th;
+    img.alt = p.name || '';
+    img.classList.add('kb');
+    $('w-bg').style.backgroundImage = `url("${thumb(p.th, 330)}")`;
+    $('w-meta').textContent = when;
+    $('w-credit').innerHTML = credit(p);
+  }
+  function showWalkPhoto() {
+    const w = walk, s = w.stops[w.at], p = s.items[w.k].p;
+    $('w-kicker').textContent = `${w.city} · ${t('stopN', w.seen.size, w.stops.length)}`;
+    $('w-title').textContent = s.name;
+    showPhotoIn(p, [p.y ? String(p.y) : t('around', p.dec), p.name !== s.name ? p.name : ''].filter(Boolean).join(' · '));
+    $('w-years').innerHTML = (s.items.length > 1 ? s.items.map((x, j) => `<button data-j="${j}"${j === w.k ? ' class="on"' : ''}>${esc(x.p.y || x.p.dec)}</button>`).join('') : '')
+      + `<button data-j="today">${esc(t('today'))}</button>`;
+    const n = nextStop();   // load the next stop's photo ahead
+    if (n != null) new Image().src = w.stops[n].items[0].p.th;
+  }
+  function nextStop() {
+    const w = walk, here = w.stops[w.at];
+    let best = null, bd = Infinity;
+    w.stops.forEach((s, k) => {
+      if (w.seen.has(k)) return;
+      const d = km(here.lat, here.lon, s.lat, s.lon);
+      if (d < bd) { bd = d; best = k; }
+    });
+    return best;
+  }
+  function renderNear() {
+    const w = walk, here = w.stops[w.at];
+    // the nearest spot in each of eight directions, within a long walk
+    const dirs = new Map();
+    w.stops.map((s, k) => ({ s, k, d: km(here.lat, here.lon, s.lat, s.lon) }))
+      .filter((x) => x.k !== w.at && x.d <= 3).sort((a, b) => a.d - b.d)
+      .forEach((x) => { const b = bearing(here, x.s), sec = Math.round(b / 45) % 8; if (!dirs.has(sec)) dirs.set(sec, { ...x, b }); });
+    const list = [...dirs.values()].sort((a, b) => a.d - b.d).slice(0, 6);
+    $('w-near').innerHTML = list.map((x) => `<button data-k="${x.k}"${w.seen.has(x.k) ? ' class="seen"' : ''}>
+      <svg viewBox="0 0 24 24" aria-hidden="true" style="transform:rotate(${Math.round(x.b)}deg)"><path d="M12 3l6.5 16L12 15l-6.5 4z"/></svg>
+      <span><b>${esc(x.s.name)}</b><small>${esc(fmtKm(x.d))} · ${esc(t('photos', x.s.items.length))}</small></span></button>`).join('');
+    $('w-near-label').hidden = !list.length;
+  }
+  function forward() {
+    const w = walk;
+    if (!w) return;
+    const n = nextStop();
+    if (n == null) { toast(t('walkDone')); setAuto(false); return; }
+    goStop(n);
+  }
+  function setAuto(on) {
+    const w = walk;
+    if (!w) return;
+    w.auto = on;
+    clearTimeout(w.timer);
+    $('w-auto').classList.toggle('on', on);
+    $('w-auto').querySelector('span').textContent = on ? t('pause') : t('auto');
+    if (on) w.timer = setTimeout(step, AUTO_MS);
+  }
+  // auto walk: a stop's photos from old to new (three at most), then on to the next stop
+  function step() {
+    const w = walk;
+    if (!w || !w.auto) return;
+    const s = w.stops[w.at];
+    if (w.k < Math.min(s.items.length, 3) - 1) { w.k++; showWalkPhoto(); } else forward();
+    if (walk === w && w.auto) w.timer = setTimeout(step, AUTO_MS);
+  }
+  async function walkToday() {
+    const w = walk, s = w.stops[w.at];
+    $('w-years').querySelectorAll('button').forEach((b) => b.classList.toggle('on', b.dataset.j === 'today'));
+    let now = await todayNear(s.lat, s.lon, 250);
+    if (!now.length) now = await todayNear(s.lat, s.lon, 600);
+    if (walk !== w || w.stops[w.at] !== s) return;
+    if (!now.length) { toast(t('noToday')); showWalkPhoto(); return; }
+    const x = now[0];
+    showPhotoIn(x, `${t('today')} · ${x.y} · ${x.name}`);
+  }
+  $('w-near').addEventListener('click', (e) => { const b = e.target.closest('button[data-k]'); if (b) { setAuto(false); goStop(+b.dataset.k); } });
+  $('w-years').addEventListener('click', (e) => {
+    const b = e.target.closest('button[data-j]');
+    if (!b || !walk) return;
+    setAuto(false);
+    if (b.dataset.j === 'today') { walkToday(); return; }
+    walk.k = +b.dataset.j;
+    showWalkPhoto();
+  });
+  $('w-next').addEventListener('click', () => { setAuto(false); forward(); });
+  $('w-back').addEventListener('click', () => { if (walk && walk.back.length) { setAuto(false); goStop(walk.back.pop(), 0, true); } });
+  $('w-auto').addEventListener('click', () => { if (!walk) return; const on = !walk.auto; setAuto(on); });
+  $('w-close').addEventListener('click', endWalk);
+  $('p-walk').addEventListener('click', () => {
+    if (!view) return;
+    const first = view.items.find((x) => 'lat' in x.p) || view.items[0];
+    if (first) startWalk(first.slug, view.center || ('lat' in first.p ? first.p : null));
+  });
+  $('v-walk').addEventListener('click', () => { const x = filtered()[vk]; if (x && 'lat' in x.p) startWalk(x.slug, x.p, x.i); });
 
   /* ---------- small things ---------- */
   function toast(msg, ms = 3500, action) {
@@ -474,11 +670,13 @@
     const h = location.hash.slice(1);
     const c = h.match(/^c=([a-z0-9-]+)$/);
     const at = h.match(/^at=(-?[\d.]+),(-?[\d.]+)$/);
+    const w = h.match(/^w=([a-z0-9-]+)@(-?[\d.]+),(-?[\d.]+)$/);
+    if (w && bySlug(w[1])) { await startWalk(w[1], { lat: +w[2], lon: +w[3] }); return; }
     if (c && bySlug(c[1])) { const x = bySlug(c[1]); await fly(x.lat, x.lon, 12); await openCity(x.slug); }
     else if (at) { await fly(+at[1], +at[2], 15); await openAround(+at[1], +at[2]); }
   }
 
   applyLang();
   loadData();
-  window.__once = { map, get view() { return view; }, openAround, openCity };
+  window.__once = { map, get view() { return view; }, get walk() { return walk; }, openAround, openCity, startWalk };
 })();
