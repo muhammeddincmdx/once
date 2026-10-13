@@ -17,7 +17,7 @@
       nearest: (name, km) => `No old photos right here yet. The nearest are in ${name}, ${km} away.`,
       go: 'Open', locating: 'Finding where you are…', noLocation: 'Your location is not available. Search a city instead.',
       by: 'Photo', on: 'Wikimedia Commons', unknownYear: 'year unknown', around: (y) => `around ${y}`, kmAway: (km) => `${km} from your pin`,
-      walk: 'Walk the city', walkHere: 'Walk from here', auto: 'Auto walk', pause: 'Pause', nextStop: 'Next stop', prevStop: 'Back', walkOn: 'Walk on',
+      walks: 'Walk a city', keysHint: '← → to walk · space for auto', walk: 'Walk the city', walkHere: 'Walk from here', auto: 'Auto walk', pause: 'Pause', nextStop: 'Next stop', prevStop: 'Back', walkOn: 'Walk on',
       stopN: (n, all) => `stop ${n} of ${all}`, walkDone: 'You have seen every spot of this city.', noWalk: 'Too few photos with a known spot here to walk.',
       today: 'Today', todayHere: 'Today here', satView: 'Satellite', mapView: 'Map', back: 'Back to the photo', then: 'Then', now: 'Now', lookingToday: 'Looking for recent photos of this place…', noToday: 'No recent photos of this spot on Wikimedia Commons yet.',
     },
@@ -31,7 +31,7 @@
       nearest: (name, km) => `Burada henüz eski fotoğraf yok. En yakını ${name}, ${km} uzakta.`,
       go: 'Aç', locating: 'Konumun bulunuyor…', noLocation: 'Konumuna ulaşılamadı. Onun yerine bir şehir ara.',
       by: 'Fotoğraf', on: 'Wikimedia Commons', unknownYear: 'yılı bilinmiyor', around: (y) => `${y} civarı`, kmAway: (km) => `iğnenden ${km} uzakta`,
-      walk: 'Şehri gez', walkHere: 'Buradan gez', auto: 'Otomatik gez', pause: 'Durdur', nextStop: 'Sonraki durak', prevStop: 'Geri', walkOn: 'Buradan yürü',
+      walks: 'Bir şehri gez', keysHint: '← → ile yürü · boşluk: otomatik', walk: 'Şehri gez', walkHere: 'Buradan gez', auto: 'Otomatik gez', pause: 'Durdur', nextStop: 'Sonraki durak', prevStop: 'Geri', walkOn: 'Buradan yürü',
       stopN: (n, all) => `${all} noktadan ${n}.`, walkDone: 'Bu şehrin bütün noktalarını gezdin.', noWalk: 'Burada gezilecek kadar yeri belli fotoğraf yok.',
       today: 'Bugün', todayHere: 'Burası bugün', satView: 'Uydu', mapView: 'Harita', back: 'Fotoğrafa dön', then: 'O zaman', now: 'Şimdi', lookingToday: 'Buranın yeni fotoğrafları aranıyor…', noToday: "Wikimedia Commons'ta bu noktanın yeni fotoğrafı henüz yok.",
     },
@@ -86,8 +86,8 @@
       tiles: ['https://tiles.maps.eox.at/wmts/1.0.0/s2cloudless_3857/default/g/{z}/{y}/{x}.jpg'],
       attribution: '<a href="https://s2maps.eu" target="_blank" rel="noopener">Sentinel-2 cloudless</a> by EOX (Copernicus Sentinel data 2016)' });
     const firstLine = map.getStyle().layers.find((l) => l.type === 'line' || l.type === 'symbol');
-    map.addLayer({ id: 'sat', type: 'raster', source: 'sat', maxzoom: 15.5,
-      paint: { 'raster-saturation': -0.1, 'raster-opacity': ['interpolate', ['linear'], ['zoom'], 14, 1, 15.5, 0] } }, firstLine && firstLine.id);
+    map.addLayer({ id: 'sat', type: 'raster', source: 'sat',
+      paint: { 'raster-saturation': -0.1, 'raster-resampling': 'linear' } }, firstLine && firstLine.id);
     setBase(base);
     map.addSource('cities', { type: 'geojson', data: EMPTY });
     map.addSource('pins', { type: 'geojson', data: EMPTY, cluster: true, clusterRadius: 28, clusterMaxZoom: 15 });
@@ -120,20 +120,15 @@
     if (btn) { btn.classList.toggle('on', b === 'sat'); btn.querySelector('span').textContent = b === 'sat' ? t('mapView') : t('satView'); }
     if (!map.getLayer('sat')) return;
     map.setLayoutProperty('sat', 'visibility', b === 'sat' ? 'visible' : 'none');
-    // the satellite is 10 m a pixel: lovely from afar, a blur at street level. So it fades out as you zoom in to the
-    // streets, and the map's own fills (buildings, parks, land use) only appear once it has gone.
+    // the satellite is 10 m a pixel, so it stays (softly stretched) at street level instead of turning into the map;
+    // the roads get clearer as you zoom in so the streets can be followed, and the map's own fills stay hidden
     for (const l of map.getStyle().layers) {
       if (l.type === 'line' && /road|highway|street|path|bridge|tunnel|rail|transit/.test(l.id)) {
-        map.setPaintProperty(l.id, 'line-opacity', b === 'sat' ? ['interpolate', ['linear'], ['zoom'], SAT_OUT[0], 0.45, SAT_OUT[1], 1] : 1);
+        map.setPaintProperty(l.id, 'line-opacity', b === 'sat' ? ['interpolate', ['linear'], ['zoom'], 10, 0.45, 16, 0.8] : 1);
       }
-      if ((l.type === 'fill' || l.type === 'fill-extrusion') && l.id !== 'sat') {
-        const [lo, hi] = ranges[l.id] || (ranges[l.id] = [l.minzoom || 0, l.maxzoom || 24]);
-        map.setLayerZoomRange(l.id, b === 'sat' ? Math.max(lo, SAT_OUT[0]) : lo, hi);
-      }
+      if ((l.type === 'fill' || l.type === 'fill-extrusion') && l.id !== 'sat') map.setLayoutProperty(l.id, 'visibility', b === 'sat' ? 'none' : 'visible');
     }
   }
-  const SAT_OUT = [14, 15.5];   // zoom where the satellite starts to fade, and where it is gone
-  const ranges = {};
   const LAYERS = ['city-dots', 'clusters', 'pin'];
   function setLayer(on) { LAYERS.forEach((l) => map.getLayer(l) && map.setLayoutProperty(l, 'visibility', on ? 'visible' : 'none')); }
   function focusAt(lat, lon) {
@@ -147,6 +142,8 @@
       fetch('/data/pins.json').then((r) => r.json()).catch(() => ({ cities: [], pins: [] })),
     ]);
     const n = cities.reduce((s, c) => s + c.n, 0);
+    const walks = [...cities].sort((a, b) => b.pins - a.pins).slice(0, 5);
+    $('walks').innerHTML = `<small>${esc(t('walks'))}</small>` + walks.map((c) => `<button class="chip" data-walk="${esc(c.slug)}">${esc(c.name)}</button>`).join('');
     $('count').textContent = t('count', fmtN(n), fmtN(cities.length), fmtN(pins.pins.length));
     const put = () => {
       map.getSource('cities').setData({ type: 'FeatureCollection', features: cities.map((c) => ({ type: 'Feature', properties: { slug: c.slug, n: c.n }, geometry: { type: 'Point', coordinates: [c.lon, c.lat] } })) });
@@ -536,18 +533,28 @@
     const src = map.getSource('walk');
     if (src) src.setData(w.trail.length > 1 ? { type: 'Feature', geometry: { type: 'LineString', coordinates: w.trail.map((n) => [w.stops[n].lon, w.stops[n].lat]) } } : EMPTY);
     focusAt(s.lat, s.lon);
-    map.flyTo({ center: [s.lon, s.lat], zoom: 16, duration: 1500, essential: true,
+    map.flyTo({ center: [s.lon, s.lat], zoom: base === 'sat' ? 15.3 : 16, duration: 1500, essential: true,
       padding: mobile ? { top: innerHeight * 0.62, bottom: 8, left: 8, right: 8 } : { left: Math.min(innerWidth * 0.6, innerWidth - 340), top: 40, bottom: 40, right: 40 } });
     history.replaceState(null, '', `#w=${w.slug}@${s.lat.toFixed(5)},${s.lon.toFixed(5)}`);
   }
+  let shown = 0, loadSeq = 0;
   function showPhotoIn(p, when) {
-    const img = $('w-img');
-    img.classList.remove('kb');
-    void img.offsetWidth;   // restart the slow zoom
-    img.src = p.th;
-    img.alt = p.name || '';
-    img.classList.add('kb');
-    $('w-bg').style.backgroundImage = `url("${thumb(p.th, 330)}")`;
+    const imgs = $('walk').querySelectorAll('.w-photo img'), next = imgs[1 - shown], cur = imgs[shown], seq = ++loadSeq;
+    const spin = setTimeout(() => $('walk').classList.add('loading'), 250);
+    next.onload = () => {
+      if (seq !== loadSeq) return;
+      clearTimeout(spin);
+      $('walk').classList.remove('loading');
+      next.classList.remove('kb');
+      void next.offsetWidth;   // restart the slow zoom
+      next.classList.add('kb', 'in');
+      cur.classList.remove('in');
+      shown = 1 - shown;
+      $('w-bg').style.backgroundImage = `url("${thumb(p.th, 330)}")`;
+    };
+    next.onerror = next.onload;
+    next.alt = p.name || '';
+    next.src = p.th;
     $('w-meta').textContent = when;
     $('w-credit').innerHTML = credit(p);
   }
@@ -556,8 +563,10 @@
     $('w-kicker').textContent = `${w.city} · ${t('stopN', w.seen.size, w.stops.length)}`;
     $('w-title').textContent = s.name;
     showPhotoIn(p, [p.y ? String(p.y) : t('around', p.dec), p.name !== s.name ? p.name : ''].filter(Boolean).join(' · '));
-    $('w-years').innerHTML = (s.items.length > 1 ? s.items.map((x, j) => `<button data-j="${j}"${j === w.k ? ' class="on"' : ''}>${esc(x.p.y || x.p.dec)}</button>`).join('') : '')
-      + `<button data-j="today">${esc(t('today'))}</button>`;
+    $('w-years').innerHTML = (s.items.length > 1 ? s.items.map((x, j) => `<button data-j="${j}"${j === w.k ? ' class="on"' : ''} title="${esc(x.p.name)}"><img loading="lazy" src="${esc(thumb(x.p.th, 120))}" alt="" /><b>${esc(x.p.y || x.p.dec)}</b></button>`).join('') : '')
+      + `<button data-j="today" class="today"><b>${esc(t('today'))}</b></button>`;
+    const on = $('w-years').querySelector('.on');
+    if (on) on.scrollIntoView({ block: 'nearest', inline: 'center' });
     const n = nextStop();   // load the next stop's photo ahead
     if (n != null) new Image().src = w.stops[n].items[0].p.th;
   }
@@ -598,7 +607,14 @@
     clearTimeout(w.timer);
     $('w-auto').classList.toggle('on', on);
     $('w-auto').querySelector('span').textContent = on ? t('pause') : t('auto');
-    if (on) w.timer = setTimeout(step, AUTO_MS);
+    if (on) { w.timer = setTimeout(step, AUTO_MS); restartBar(); } else $('w-bar').classList.remove('run');
+  }
+  function restartBar() {
+    const bar = $('w-bar');
+    bar.classList.remove('run');
+    void bar.offsetWidth;
+    bar.style.animationDuration = `${AUTO_MS}ms`;
+    bar.classList.add('run');
   }
   // auto walk: a stop's photos from old to new (three at most), then on to the next stop
   function step() {
@@ -606,7 +622,7 @@
     if (!w || !w.auto) return;
     const s = w.stops[w.at];
     if (w.k < Math.min(s.items.length, 3) - 1) { w.k++; showWalkPhoto(); } else forward();
-    if (walk === w && w.auto) w.timer = setTimeout(step, AUTO_MS);
+    if (walk === w && w.auto) { w.timer = setTimeout(step, AUTO_MS); restartBar(); }
   }
   async function walkToday() {
     const w = walk, s = w.stops[w.at];
@@ -636,6 +652,13 @@
     const first = view.items.find((x) => 'lat' in x.p) || view.items[0];
     if (first) startWalk(first.slug, view.center || ('lat' in first.p ? first.p : null));
   });
+  $('walks').addEventListener('click', async (e) => {
+    const b = e.target.closest('[data-walk]');
+    if (!b) return;
+    const c = bySlug(b.dataset.walk);
+    await fly(c.lat, c.lon, 11);
+    startWalk(c.slug);
+  });
   $('v-walk').addEventListener('click', () => { const x = filtered()[vk]; if (x && 'lat' in x.p) startWalk(x.slug, x.p, x.i); });
 
   /* ---------- small things ---------- */
@@ -654,6 +677,7 @@
     $('q').placeholder = t('search');
     $('q').setAttribute('aria-label', t('search'));
     document.querySelectorAll('[data-lang]').forEach((b) => b.classList.toggle('on', b.dataset.lang === lang));
+    if (cities.length && $('walks').firstChild) $('walks').firstChild.textContent = t('walks');
     if (cities.length) $('count').textContent = t('count', fmtN(cities.reduce((s, c) => s + c.n, 0)), fmtN(cities.length), fmtN(pins.pins.length));
   }
   document.querySelectorAll('[data-lang]').forEach((b) => b.addEventListener('click', () => {
