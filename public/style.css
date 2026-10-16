@@ -22,7 +22,7 @@ html, body { margin: 0; height: 100%; background: var(--ink); color: var(--fg); 
 button, input { font: inherit; color: inherit; }
 a { color: var(--gold); }
 button:focus-visible, a:focus-visible, input:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
-#map { position: fixed; inset: 0; }
+#map { position: fixed; inset: 0; z-index: 0; }   /* its own stacking context: the 3D signs stay under the bar and the drawer */
 .maplibregl-canvas { cursor: pointer; }
 .maplibregl-ctrl-attrib { display: none; }
 
@@ -226,10 +226,16 @@ body.walking .bar, body.walking .intro, body.walking .credit { display: none; }
 /* 3D: old photos standing on the street like signs */
 #d3.on { background: var(--gold); color: var(--gold-ink); border-color: var(--gold); }
 #d3.on svg { stroke: var(--gold-ink); }
-.sign { position: relative; display: block; padding: 0 0 var(--post, 10px); border: 0; background: none; cursor: pointer; }
+.sign { position: relative; display: block; pointer-events: none; padding: 0 0 var(--post, 10px); border: 0; background: none; cursor: pointer; }
 .sign .card { display: block; padding: 3% 3% 0; background: #f3ebdd; border-radius: 3px; box-shadow: 0 6px 18px rgba(0, 0, 0, .35); }
 .sign img { display: block; width: 100%; height: auto; filter: sepia(.2); }
 .sign span { display: block; font: 600 clamp(9px, 1.1em, 15px) var(--body); color: var(--ink); text-align: center; padding: 2px 0 3px; white-space: nowrap; }
 .sign i { position: absolute; left: 50%; bottom: 0; width: 2px; height: var(--post, 10px); margin-left: -1px; background: #6b5432; }
 .sign.small span { display: none; }
 .sign:hover .card { outline: 2px solid var(--gold); }
+
+/* the compass and zoom in 3D, in the paper's colours */
+.maplibregl-ctrl-group { background: var(--glass); border: 1px solid var(--line); border-radius: 12px; box-shadow: none; margin: 0 12px calc(16px + var(--safe-b)) 0 !important; }
+.maplibregl-ctrl-group button { width: 40px; height: 40px; }
+.maplibregl-ctrl-group button + button { border-top: 1px solid var(--line); }
+.maplibregl-ctrl-group button .maplibregl-ctrl-icon { filter: invert(1) sepia(.4); }

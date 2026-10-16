@@ -21,7 +21,8 @@
       noteTR: 'Every freely licensed old photo we could find: Ottoman-era studios, travellers, archives across Europe. Small towns may have only a few.',
       everyTown: 'Every town and village', countryN: (t, n) => `${t} towns and villages · ${n} photos`, townSearch: 'Find a town or village',
       countryNote: "Photos of the country's listed buildings, street by street, from the 1890s to the 1960s.",
-      spots: 'Most photographed places', d3: '3D',
+      spots: 'Most photographed places', d3: '3D', d3hint: 'Right-drag to turn and tilt, or use the compass. Click a photo to stand in front of it.',
+      d3hintTouch: 'Two fingers to turn and tilt, or the compass. Tap a photo to stand in front of it.',
       deep: 'Cities to walk', fewer: 'Fewer photos so far', areas: 'Quarters', compare: 'Compare with today', compareOff: 'Back to the old photo', pinnedN: (n) => `${n} photos on the map`,
       walks: 'Walk a city', keysHint: '← → to walk · space for auto', walk: 'Walk the city', walkHere: 'Walk from here', auto: 'Auto walk', pause: 'Pause', nextStop: 'Next stop', prevStop: 'Back', walkOn: 'Walk on',
       stopN: (n, all) => `stop ${n} of ${all}`, walkDone: 'You have seen every spot of this city.', noWalk: 'Too few photos with a known spot here to walk.',
@@ -41,7 +42,8 @@
       noteTR: 'Bulabildiğimiz bütün serbest lisanslı eski fotoğraflar: Osmanlı dönemi stüdyoları, gezginler, Avrupa arşivleri. Küçük yerlerde yalnızca birkaç kare olabilir.',
       everyTown: 'Her kasaba, her köy', countryN: (t, n) => `${t} kasaba ve köy · ${n} fotoğraf`, townSearch: 'Kasaba ya da köy ara',
       countryNote: "Ülkenin tescilli yapılarının fotoğrafları, sokak sokak, 1890'lardan 1960'lara.",
-      spots: 'Öne çıkan yerler', d3: '3B',
+      spots: 'Öne çıkan yerler', d3: '3B', d3hint: 'Sağ tuşla sürükleyerek döndür ve eğ, ya da pusulayı kullan. Bir fotoğrafa tıkla, önünde dur.',
+      d3hintTouch: 'İki parmakla döndür ve eğ, ya da pusulayı kullan. Bir fotoğrafa dokun, önünde dur.',
       deep: 'Gezilecek şehirler', fewer: 'Henüz az fotoğraflı', areas: 'Semtler', compare: 'Bugünle karşılaştır', compareOff: 'Eski fotoğrafa dön', pinnedN: (n) => `${n} fotoğraf haritada`,
       walks: 'Bir şehri gez', keysHint: '← → ile yürü · boşluk: otomatik', walk: 'Şehri gez', walkHere: 'Buradan gez', auto: 'Otomatik gez', pause: 'Durdur', nextStop: 'Sonraki durak', prevStop: 'Geri', walkOn: 'Buradan yürü',
       stopN: (n, all) => `${all} noktadan ${n}.`, walkDone: 'Bu şehrin bütün noktalarını gezdin.', noWalk: 'Burada gezilecek kadar yeri belli fotoğraf yok.',
@@ -268,6 +270,16 @@
 
   /* ---------- clicks on the map ---------- */
   map.on('click', async (e) => {
+    if (in3d) {   // in 3D a tap on a sign opens it; the nearest (largest) sign wins where they overlap
+      const { clientX: x, clientY: y } = e.originalEvent;
+      let hit = null, best = 0;
+      signs.forEach((s) => {
+        if (s.el.style.display === 'none') return;
+        const r = s.el.querySelector('.card').getBoundingClientRect();
+        if (x >= r.left && x <= r.right && y >= r.top && y <= r.bottom && r.width > best) { hit = s; best = r.width; }
+      });
+      if (hit) { openSign(hit); return; }
+    }
     if (walk) {   // while walking, a tap on the map goes to the nearest spot
       const k = nearestStop(walk.stops, { lat: e.lngLat.lat, lon: e.lngLat.lng });
       if (km(e.lngLat.lat, e.lngLat.lng, walk.stops[k].lat, walk.stops[k].lon) < 0.6) { setAuto(false); goStop(k); }
@@ -796,7 +808,7 @@
   // metre measures at that spot, so near signs are large and far ones small, as if they stood there.
   const SIGN_M = 22;          // a sign is this many metres wide: larger than life, so it reads from down the street
   const SIGN_RADIUS_KM = 0.7; // signs within this distance of the centre of the view
-  let in3d = false;
+  let in3d = false, navCtl = null;
   const signs = new Map();    // key -> { marker, el, lat, lon, items }
   function set3d(on) {
     in3d = on;
@@ -812,13 +824,22 @@
     if (on) {
       map.dragRotate.enable();
       map.touchZoomRotate.enableRotation();
+      map.touchPitch.enable();
+      // the whole screen for walking: the drawer and the first card step aside (on a phone they cover half of it)
+      $('panel').hidden = true;
+      $('intro').hidden = true;
+      // a compass to turn and tilt with one finger or a mouse, for those who do not know the two-finger gestures
+      if (!navCtl) navCtl = new maplibregl.NavigationControl({ visualizePitch: true, showZoom: !mobile });
+      map.addControl(navCtl, 'bottom-right');
       map.easeTo({ pitch: 64, zoom: Math.max(map.getZoom(), 16.4), duration: 1200 });
       map.once('moveend', refreshSigns);
       setTimeout(refreshSigns, 1400);
+      toast(t(matchMedia('(pointer: coarse)').matches ? 'd3hintTouch' : 'd3hint'), 5000);
       mdHit('3d');
     } else {
       map.dragRotate.disable();
       map.touchZoomRotate.disableRotation();
+      if (navCtl) map.removeControl(navCtl);
       map.easeTo({ pitch: 0, bearing: 0, duration: 900 });
       signs.forEach((s) => s.marker.remove());
       signs.clear();
@@ -851,9 +872,8 @@
       el.innerHTML = `<b class="card"><img src="${esc(thumb(p.th, 330))}" alt="${esc(p.name)}" /><span>${esc(p.y || p.dec)}${items.length > 1 ? ` · ${items.length}` : ''}</span></b><i></i>`;
       const marker = new maplibregl.Marker({ element: el, anchor: 'bottom', pitchAlignment: 'viewport', rotationAlignment: 'viewport' })
         .setLngLat([g[0].lon, g[0].lat]).addTo(map);
-      const s = { marker, el, lat: g[0].lat, lon: g[0].lon, items };
-      el.addEventListener('click', (e) => { e.stopPropagation(); openSign(s); });
-      signs.set(k, s);
+      // the sign lets touches through (so dragging over it still moves the map); taps are matched in the map's click
+      signs.set(k, { marker, el, lat: g[0].lat, lon: g[0].lon, items });
     }
     sizeSigns();
   }
