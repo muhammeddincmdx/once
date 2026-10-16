@@ -21,7 +21,7 @@
       noteTR: 'Every freely licensed old photo we could find: Ottoman-era studios, travellers, archives across Europe. Small towns may have only a few.',
       everyTown: 'Every town and village', countryN: (t, n) => `${t} towns and villages · ${n} photos`, townSearch: 'Find a town or village',
       countryNote: "Photos of the country's listed buildings, street by street, from the 1890s to the 1960s.",
-      spots: 'Most photographed places',
+      spots: 'Most photographed places', d3: '3D',
       deep: 'Cities to walk', fewer: 'Fewer photos so far', areas: 'Quarters', compare: 'Compare with today', compareOff: 'Back to the old photo', pinnedN: (n) => `${n} photos on the map`,
       walks: 'Walk a city', keysHint: '← → to walk · space for auto', walk: 'Walk the city', walkHere: 'Walk from here', auto: 'Auto walk', pause: 'Pause', nextStop: 'Next stop', prevStop: 'Back', walkOn: 'Walk on',
       stopN: (n, all) => `stop ${n} of ${all}`, walkDone: 'You have seen every spot of this city.', noWalk: 'Too few photos with a known spot here to walk.',
@@ -41,7 +41,7 @@
       noteTR: 'Bulabildiğimiz bütün serbest lisanslı eski fotoğraflar: Osmanlı dönemi stüdyoları, gezginler, Avrupa arşivleri. Küçük yerlerde yalnızca birkaç kare olabilir.',
       everyTown: 'Her kasaba, her köy', countryN: (t, n) => `${t} kasaba ve köy · ${n} fotoğraf`, townSearch: 'Kasaba ya da köy ara',
       countryNote: "Ülkenin tescilli yapılarının fotoğrafları, sokak sokak, 1890'lardan 1960'lara.",
-      spots: 'Öne çıkan yerler',
+      spots: 'Öne çıkan yerler', d3: '3B',
       deep: 'Gezilecek şehirler', fewer: 'Henüz az fotoğraflı', areas: 'Semtler', compare: 'Bugünle karşılaştır', compareOff: 'Eski fotoğrafa dön', pinnedN: (n) => `${n} fotoğraf haritada`,
       walks: 'Bir şehri gez', keysHint: '← → ile yürü · boşluk: otomatik', walk: 'Şehri gez', walkHere: 'Buradan gez', auto: 'Otomatik gez', pause: 'Durdur', nextStop: 'Sonraki durak', prevStop: 'Geri', walkOn: 'Buradan yürü',
       stopN: (n, all) => `${all} noktadan ${n}.`, walkDone: 'Bu şehrin bütün noktalarını gezdin.', noWalk: 'Burada gezilecek kadar yeri belli fotoğraf yok.',
@@ -87,7 +87,8 @@
     center: [20, 38],
     zoom: mobile ? 1.6 : 2.6,
     minZoom: 1.5,
-    maxZoom: 18,
+    maxZoom: 19.5,
+    maxPitch: 78,
     attributionControl: false,
   });
   const EMPTY = { type: 'FeatureCollection', features: [] };
@@ -789,6 +790,106 @@
     openCity(c.slug);
   });
   $('v-walk').addEventListener('click', () => { const x = filtered()[vk]; if (x && 'lat' in x.p) startWalk(x.slug, x.p, x.i); });
+
+  /* ---------- 3D: the paper map tilted, the buildings raised, the old photos standing where they were taken ---------- */
+  // Each spot with photos gets a sign on the street: an HTML marker resized every frame from how many pixels a
+  // metre measures at that spot, so near signs are large and far ones small, as if they stood there.
+  const SIGN_M = 22;          // a sign is this many metres wide: larger than life, so it reads from down the street
+  const SIGN_RADIUS_KM = 0.7; // signs within this distance of the centre of the view
+  let in3d = false;
+  const signs = new Map();    // key -> { marker, el, lat, lon, items }
+  function set3d(on) {
+    in3d = on;
+    $('d3').classList.toggle('on', on);
+    if (!map.getLayer('b3d')) {
+      // buildings at their mapped height (OpenStreetMap via OpenFreeMap), in the paper's colours
+      map.addLayer({ id: 'b3d', type: 'fill-extrusion', source: 'openmaptiles', 'source-layer': 'building', minzoom: 14,
+        paint: { 'fill-extrusion-color': '#e2d2b2', 'fill-extrusion-opacity': 0.88,
+          'fill-extrusion-height': ['coalesce', ['get', 'render_height'], 8], 'fill-extrusion-base': ['coalesce', ['get', 'render_min_height'], 0] } },
+      map.getLayer('walk') ? 'walk' : undefined);
+    }
+    map.setLayoutProperty('b3d', 'visibility', on ? 'visible' : 'none');
+    if (on) {
+      map.dragRotate.enable();
+      map.touchZoomRotate.enableRotation();
+      map.easeTo({ pitch: 64, zoom: Math.max(map.getZoom(), 16.4), duration: 1200 });
+      map.once('moveend', refreshSigns);
+      setTimeout(refreshSigns, 1400);
+      mdHit('3d');
+    } else {
+      map.dragRotate.disable();
+      map.touchZoomRotate.disableRotation();
+      map.easeTo({ pitch: 0, bearing: 0, duration: 900 });
+      signs.forEach((s) => s.marker.remove());
+      signs.clear();
+    }
+  }
+  async function refreshSigns() {
+    if (!in3d) return;
+    const c = map.getCenter();
+    if (map.getZoom() < 14.5) { signs.forEach((s) => s.marker.remove()); signs.clear(); return; }
+    // the nearest photographed spots, grouped by 40 m like the walk's stops
+    const near = pins.pins.map(([lat, lon, ci, pi]) => ({ lat, lon, slug: pins.cities[ci], i: pi, d: km(c.lat, c.lng, lat, lon) }))
+      .filter((x) => x.d <= SIGN_RADIUS_KM).sort((a, b) => a.d - b.d).slice(0, 120);
+    const groups = new Map();
+    for (const x of near) {
+      const key = `${x.lat.toFixed(3)},${x.lon.toFixed(3)}`;
+      if (!groups.has(key)) groups.set(key, []);
+      groups.get(key).push(x);
+    }
+    const keep = new Set([...groups.keys()].slice(0, 45));
+    signs.forEach((s, k) => { if (!keep.has(k)) { s.marker.remove(); signs.delete(k); } });
+    for (const k of keep) {
+      if (signs.has(k)) continue;
+      const g = groups.get(k);
+      const items = await Promise.all(g.map(async (x) => ({ slug: x.slug, i: x.i, p: (await cityData(x.slug))[x.i] })));
+      if (!in3d) return;
+      items.sort((a, b) => yearOf(a.p) - yearOf(b.p));
+      const p = items[0].p;
+      const el = document.createElement('button');
+      el.className = 'sign';
+      el.innerHTML = `<b class="card"><img src="${esc(thumb(p.th, 330))}" alt="${esc(p.name)}" /><span>${esc(p.y || p.dec)}${items.length > 1 ? ` · ${items.length}` : ''}</span></b><i></i>`;
+      const marker = new maplibregl.Marker({ element: el, anchor: 'bottom', pitchAlignment: 'viewport', rotationAlignment: 'viewport' })
+        .setLngLat([g[0].lon, g[0].lat]).addTo(map);
+      const s = { marker, el, lat: g[0].lat, lon: g[0].lon, items };
+      el.addEventListener('click', (e) => { e.stopPropagation(); openSign(s); });
+      signs.set(k, s);
+    }
+    sizeSigns();
+  }
+  function sizeSigns() {
+    if (!in3d || !signs.size) return;
+    // pixels for SIGN_M metres at each sign, measured across the line of sight
+    const b = (map.getBearing() + 90) * Math.PI / 180;
+    signs.forEach((s) => {
+      const half = SIGN_M / 2;
+      const dLat = (half * Math.cos(b)) / 111320, dLon = (half * Math.sin(b)) / (111320 * Math.cos(s.lat * Math.PI / 180));
+      const a = map.project([s.lon - dLon, s.lat - dLat]), c = map.project([s.lon + dLon, s.lat + dLat]);
+      const w = Math.hypot(c.x - a.x, c.y - a.y);
+      // off screen or behind the camera, a sign is hidden rather than drawn somewhere odd
+      const at = map.project([s.lon, s.lat]);
+      const onScreen = at.x > -w && at.x < innerWidth + w && at.y > 0 && at.y < innerHeight + w;
+      const show = onScreen && w >= 18 && w <= innerWidth * 1.1;
+      s.el.style.display = show ? '' : 'none';
+      if (!show) return;
+      s.el.style.width = `${Math.round(w)}px`;
+      s.el.style.setProperty('--post', `${Math.round(w * 0.3)}px`);   // the post, a third of the sign's width
+      s.el.style.zIndex = String(Math.round(w));   // nearer signs in front of farther ones
+      s.el.classList.toggle('small', w < 70);
+    });
+  }
+  // first tap: stand in front of the sign; second tap: the photos of that spot, large
+  function openSign(s) {
+    const big = parseFloat(s.el.style.width) > innerWidth * 0.35;
+    if (!big) {
+      map.flyTo({ center: [s.lon, s.lat], zoom: 18.4, pitch: 72, bearing: map.getBearing(), duration: 1400, essential: true });
+      return;
+    }
+    openAround(s.lat, s.lon).then(() => { if (view && view.items.length) openViewer(0); });
+  }
+  map.on('move', () => { if (in3d) requestAnimationFrame(sizeSigns); });
+  map.on('moveend', () => { if (in3d) refreshSigns(); });
+  $('d3').addEventListener('click', () => set3d(!in3d));
 
   /* ---------- small things ---------- */
   function toast(msg, ms = 3500, action) {

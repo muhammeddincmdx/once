@@ -19,7 +19,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Young+Serif&family=Instrument+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="/vendor/maplibre-gl.css" />
-  <link rel="stylesheet" href="/style.css?v=8" />
+  <link rel="stylesheet" href="/style.css?v=10" />
   <script type="application/ld+json">{"@context":"https://schema.org","@type":"WebApplication","name":"Once","url":"https://once.mdworks.dev/","applicationCategory":"EducationalApplication","operatingSystem":"Any","description":"Old photographs of the world's cities on a map, from the 1850s to the 1960s, freely licensed from Wikimedia Commons.","offers":{"@type":"Offer","price":"0","priceCurrency":"USD"}}</script>
   <script async src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-5011839648327891" crossorigin="anonymous"></script>
 </head>
@@ -37,6 +37,7 @@
       <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3.2"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/><circle cx="12" cy="12" r="7.5"/></svg>
       <span data-t="near">Near me</span>
     </button>
+    <button class="chip" id="d3" aria-label="3D"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l8 4.5v9L12 21l-8-4.5v-9z"/><path d="M12 12l8-4.5M12 12v9M12 12L4 7.5"/></svg><span data-t="d3">3D</span></button>
     <label class="chip toggle"><input type="checkbox" id="layer" checked /> <span data-t="layer">Photo layer</span></label>
     <div class="lang"><button data-lang="en">EN</button><button data-lang="tr">TR</button></div>
   </header>
@@ -128,6 +129,6 @@
   <noscript><p style="padding:24px">Once shows old photographs of the world's cities on a map. It needs JavaScript.</p></noscript>
   <script>window.mdHit=function(k){try{navigator.sendBeacon("https://mdworks.dev/api/hit",JSON.stringify({s:location.hostname,p:location.pathname,r:document.referrer,k:k}))}catch(e){}};mdHit()</script>
   <script src="/vendor/maplibre-gl.js"></script>
-  <script src="/app.js?v=20"></script>
+  <script src="/app.js?v=23"></script>
 </body>
 </html>

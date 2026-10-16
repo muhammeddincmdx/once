@@ -223,3 +223,13 @@ body.walking .bar, body.walking .intro, body.walking .credit { display: none; }
 #town-list button { border: 1px solid rgba(27, 23, 19, .2); background: var(--paper-2); border-radius: 999px; padding: 4px 11px; font-size: .86rem; cursor: pointer; color: var(--ink); }
 #town-list button small { color: #8a7c69; margin-left: 2px; }
 #town-list button:hover { background: var(--ink); color: var(--paper); }
+/* 3D: old photos standing on the street like signs */
+#d3.on { background: var(--gold); color: var(--gold-ink); border-color: var(--gold); }
+#d3.on svg { stroke: var(--gold-ink); }
+.sign { position: relative; display: block; padding: 0 0 var(--post, 10px); border: 0; background: none; cursor: pointer; }
+.sign .card { display: block; padding: 3% 3% 0; background: #f3ebdd; border-radius: 3px; box-shadow: 0 6px 18px rgba(0, 0, 0, .35); }
+.sign img { display: block; width: 100%; height: auto; filter: sepia(.2); }
+.sign span { display: block; font: 600 clamp(9px, 1.1em, 15px) var(--body); color: var(--ink); text-align: center; padding: 2px 0 3px; white-space: nowrap; }
+.sign i { position: absolute; left: 50%; bottom: 0; width: 2px; height: var(--post, 10px); margin-left: -1px; background: #6b5432; }
+.sign.small span { display: none; }
+.sign:hover .card { outline: 2px solid var(--gold); }
