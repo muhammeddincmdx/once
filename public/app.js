@@ -21,8 +21,8 @@
       noteTR: 'Every freely licensed old photo we could find: Ottoman-era studios, travellers, archives across Europe. Small towns may have only a few.',
       everyTown: 'Every town and village', countryN: (t, n) => `${t} towns and villages · ${n} photos`, townSearch: 'Find a town or village',
       countryNote: "Photos of the country's listed buildings, street by street, from the 1890s to the 1960s.",
-      spots: 'Most photographed places', d3: '3D', d3hint: 'Right-drag to turn and tilt, or use the compass. Click a photo to stand in front of it.',
-      d3hintTouch: 'Two fingers to turn and tilt, or the compass. Tap a photo to stand in front of it.',
+      spots: 'Most photographed places', d3: '3D', d3hint: 'Right-drag to turn and tilt, or use the compass. Click a photo to see the photos of that spot.',
+      d3hintTouch: 'Two fingers to turn and tilt, or the compass. Tap a photo to see the photos of that spot.',
       deep: 'Cities to walk', fewer: 'Fewer photos so far', areas: 'Quarters', compare: 'Compare with today', compareOff: 'Back to the old photo', pinnedN: (n) => `${n} photos on the map`,
       walks: 'Walk a city', keysHint: '← → to walk · space for auto', walk: 'Walk the city', walkHere: 'Walk from here', auto: 'Auto walk', pause: 'Pause', nextStop: 'Next stop', prevStop: 'Back', walkOn: 'Walk on',
       stopN: (n, all) => `stop ${n} of ${all}`, walkDone: 'You have seen every spot of this city.', noWalk: 'Too few photos with a known spot here to walk.',
@@ -42,8 +42,8 @@
       noteTR: 'Bulabildiğimiz bütün serbest lisanslı eski fotoğraflar: Osmanlı dönemi stüdyoları, gezginler, Avrupa arşivleri. Küçük yerlerde yalnızca birkaç kare olabilir.',
       everyTown: 'Her kasaba, her köy', countryN: (t, n) => `${t} kasaba ve köy · ${n} fotoğraf`, townSearch: 'Kasaba ya da köy ara',
       countryNote: "Ülkenin tescilli yapılarının fotoğrafları, sokak sokak, 1890'lardan 1960'lara.",
-      spots: 'Öne çıkan yerler', d3: '3B', d3hint: 'Sağ tuşla sürükleyerek döndür ve eğ, ya da pusulayı kullan. Bir fotoğrafa tıkla, önünde dur.',
-      d3hintTouch: 'İki parmakla döndür ve eğ, ya da pusulayı kullan. Bir fotoğrafa dokun, önünde dur.',
+      spots: 'Öne çıkan yerler', d3: '3B', d3hint: 'Sağ tuşla sürükleyerek döndür ve eğ, ya da pusulayı kullan. Bir fotoğrafa tıkla, o noktanın fotoğrafları açılsın.',
+      d3hintTouch: 'İki parmakla döndür ve eğ, ya da pusulayı kullan. Bir fotoğrafa dokun, o noktanın fotoğrafları açılsın.',
       deep: 'Gezilecek şehirler', fewer: 'Henüz az fotoğraflı', areas: 'Semtler', compare: 'Bugünle karşılaştır', compareOff: 'Eski fotoğrafa dön', pinnedN: (n) => `${n} fotoğraf haritada`,
       walks: 'Bir şehri gez', keysHint: '← → ile yürü · boşluk: otomatik', walk: 'Şehri gez', walkHere: 'Buradan gez', auto: 'Otomatik gez', pause: 'Durdur', nextStop: 'Sonraki durak', prevStop: 'Geri', walkOn: 'Buradan yürü',
       stopN: (n, all) => `${all} noktadan ${n}.`, walkDone: 'Bu şehrin bütün noktalarını gezdin.', noWalk: 'Burada gezilecek kadar yeri belli fotoğraf yok.',
@@ -831,12 +831,8 @@
       // a compass to turn and tilt with one finger or a mouse, for those who do not know the two-finger gestures
       if (!navCtl) navCtl = new maplibregl.NavigationControl({ visualizePitch: true, showZoom: !mobile });
       map.addControl(navCtl, 'bottom-right');
-      // an empty corner of the city is a dull start: if few photos stand near, go to the busiest few streets around
-      const c = map.getCenter();
-      const here = pins.pins.filter(([a, b]) => km(c.lat, c.lng, a, b) <= SIGN_RADIUS_KM).length;
-      const busy = here < 12 ? busiest(c.lat, c.lng, 12) : null;
-      map.easeTo({ pitch: 64, zoom: Math.max(map.getZoom(), 16.4), duration: 1400,
-        ...(busy && busy.n > here ? { center: [busy.lon, busy.lat], zoom: 16.6 } : {}) });
+      // tilt where the person is looking; the view is theirs, it never jumps elsewhere on its own
+      map.easeTo({ pitch: 64, duration: 900 });
       map.once('moveend', refreshSigns);
       setTimeout(refreshSigns, 1400);
       toast(t(matchMedia('(pointer: coarse)').matches ? 'd3hintTouch' : 'd3hint'), 5000);
@@ -849,20 +845,6 @@
       signs.forEach((s) => s.marker.remove());
       signs.clear();
     }
-  }
-  // the ~400 m square with the most photographed spots within reach of a point
-  function busiest(lat, lon, reachKm) {
-    const cells = new Map();
-    for (const [a, b] of pins.pins) {
-      if (km(lat, lon, a, b) > reachKm) continue;
-      const k = `${Math.round(a * 270)},${Math.round(b * 200)}`;
-      const cell = cells.get(k) || { n: 0, lat: 0, lon: 0 };
-      cell.n++; cell.lat += a; cell.lon += b;
-      cells.set(k, cell);
-    }
-    let best = null;
-    cells.forEach((cell) => { if (!best || cell.n > best.n) best = cell; });
-    return best && { lat: best.lat / best.n, lon: best.lon / best.n, n: best.n };
   }
   async function refreshSigns() {
     if (!in3d) return;
@@ -917,13 +899,8 @@
       s.el.classList.toggle('small', w < 70);
     });
   }
-  // first tap: stand in front of the sign; second tap: the photos of that spot, large
+  // a tap on a sign opens that spot's photos, large; the camera stays where it is
   function openSign(s) {
-    const big = parseFloat(s.el.style.width) > innerWidth * 0.35;
-    if (!big) {
-      map.flyTo({ center: [s.lon, s.lat], zoom: 18.4, pitch: 72, bearing: map.getBearing(), duration: 1400, essential: true });
-      return;
-    }
     openAround(s.lat, s.lon).then(() => { if (view && view.items.length) openViewer(0); });
   }
   map.on('move', () => { if (in3d) requestAnimationFrame(sizeSigns); });
