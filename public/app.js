@@ -807,7 +807,7 @@
   // Each spot with photos gets a sign on the street: an HTML marker resized every frame from how many pixels a
   // metre measures at that spot, so near signs are large and far ones small, as if they stood there.
   const SIGN_M = 22;          // a sign is this many metres wide: larger than life, so it reads from down the street
-  const SIGN_RADIUS_KM = 0.7; // signs within this distance of the centre of the view
+  const SIGN_RADIUS_KM = 1;   // signs within this distance of the centre of the view
   let in3d = false, navCtl = null;
   const signs = new Map();    // key -> { marker, el, lat, lon, items }
   function set3d(on) {
@@ -831,7 +831,12 @@
       // a compass to turn and tilt with one finger or a mouse, for those who do not know the two-finger gestures
       if (!navCtl) navCtl = new maplibregl.NavigationControl({ visualizePitch: true, showZoom: !mobile });
       map.addControl(navCtl, 'bottom-right');
-      map.easeTo({ pitch: 64, zoom: Math.max(map.getZoom(), 16.4), duration: 1200 });
+      // an empty corner of the city is a dull start: if few photos stand near, go to the busiest few streets around
+      const c = map.getCenter();
+      const here = pins.pins.filter(([a, b]) => km(c.lat, c.lng, a, b) <= SIGN_RADIUS_KM).length;
+      const busy = here < 12 ? busiest(c.lat, c.lng, 12) : null;
+      map.easeTo({ pitch: 64, zoom: Math.max(map.getZoom(), 16.4), duration: 1400,
+        ...(busy && busy.n > here ? { center: [busy.lon, busy.lat], zoom: 16.6 } : {}) });
       map.once('moveend', refreshSigns);
       setTimeout(refreshSigns, 1400);
       toast(t(matchMedia('(pointer: coarse)').matches ? 'd3hintTouch' : 'd3hint'), 5000);
@@ -845,20 +850,34 @@
       signs.clear();
     }
   }
+  // the ~400 m square with the most photographed spots within reach of a point
+  function busiest(lat, lon, reachKm) {
+    const cells = new Map();
+    for (const [a, b] of pins.pins) {
+      if (km(lat, lon, a, b) > reachKm) continue;
+      const k = `${Math.round(a * 270)},${Math.round(b * 200)}`;
+      const cell = cells.get(k) || { n: 0, lat: 0, lon: 0 };
+      cell.n++; cell.lat += a; cell.lon += b;
+      cells.set(k, cell);
+    }
+    let best = null;
+    cells.forEach((cell) => { if (!best || cell.n > best.n) best = cell; });
+    return best && { lat: best.lat / best.n, lon: best.lon / best.n, n: best.n };
+  }
   async function refreshSigns() {
     if (!in3d) return;
     const c = map.getCenter();
     if (map.getZoom() < 14.5) { signs.forEach((s) => s.marker.remove()); signs.clear(); return; }
     // the nearest photographed spots, grouped by 40 m like the walk's stops
     const near = pins.pins.map(([lat, lon, ci, pi]) => ({ lat, lon, slug: pins.cities[ci], i: pi, d: km(c.lat, c.lng, lat, lon) }))
-      .filter((x) => x.d <= SIGN_RADIUS_KM).sort((a, b) => a.d - b.d).slice(0, 120);
+      .filter((x) => x.d <= SIGN_RADIUS_KM).sort((a, b) => a.d - b.d).slice(0, 220);
     const groups = new Map();
     for (const x of near) {
-      const key = `${x.lat.toFixed(3)},${x.lon.toFixed(3)}`;
+      const key = `${Math.round(x.lat * 2500)},${Math.round(x.lon * 1900)}`;   // about 40 m, like a walk's stop
       if (!groups.has(key)) groups.set(key, []);
       groups.get(key).push(x);
     }
-    const keep = new Set([...groups.keys()].slice(0, 45));
+    const keep = new Set([...groups.keys()].slice(0, 70));
     signs.forEach((s, k) => { if (!keep.has(k)) { s.marker.remove(); signs.delete(k); } });
     for (const k of keep) {
       if (signs.has(k)) continue;
