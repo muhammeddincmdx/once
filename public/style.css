@@ -180,3 +180,46 @@ body.walking .bar, body.walking .intro, body.walking .credit { display: none; }
   .w-near button { flex: none; width: 200px; }
   .w-label, .w-credit { display: none; }
 }
+
+/* the first screen: cities as cards */
+.home { max-width: 520px; max-height: calc(100vh - 100px - var(--safe-b)); overflow-y: auto; }
+.home h1 { font-size: 1.6rem; }
+.h-label { display: block; margin: 16px 0 8px; color: var(--muted); font-size: .72rem; font-weight: 700; letter-spacing: .1em; text-transform: uppercase; }
+.home-cards { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.home-cards .h-label { grid-column: 1 / -1; margin-bottom: 0; }
+.city-card { position: relative; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; padding: 0; background: #2a241d; cursor: pointer; text-align: left; aspect-ratio: 4 / 3; }
+.city-card img, .city-card .ph { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; filter: sepia(.25); transition: transform .4s; }
+.city-card:hover img { transform: scale(1.04); }
+.cc-text { position: absolute; left: 0; right: 0; bottom: 0; padding: 22px 10px 8px; background: linear-gradient(#0000, #000c); display: grid; }
+.cc-text b { font: 400 1.15rem var(--display); color: #fff; }
+.cc-text small { color: #e3d8c4; font-size: .74rem; }
+.home-more p { margin: 0; color: var(--muted); font-size: .86rem; line-height: 1.8; }
+.home-more button { border: 0; background: none; padding: 0; color: #d8cdbb; cursor: pointer; font-size: .86rem; }
+.home-more button:hover { color: var(--gold); text-decoration: underline; }
+@media (max-width: 760px) { .home { max-height: 66vh; } .home h1 { font-size: 1.2rem; } }
+/* quarters in a city's panel */
+.areas { display: flex; flex-wrap: wrap; gap: 6px; padding: 0 18px 12px; align-items: center; }
+.areas small { width: 100%; font-size: .72rem; font-weight: 700; letter-spacing: .1em; text-transform: uppercase; color: #8a6a2e; }
+.areas button { border: 1px solid rgba(27, 23, 19, .25); background: var(--paper-2); border-radius: 999px; padding: 5px 12px; font-size: .86rem; cursor: pointer; color: var(--ink); }
+.areas button small { width: auto; color: #8a7c69; letter-spacing: 0; font-weight: 500; text-transform: none; margin-left: 3px; }
+.areas button:hover { background: var(--ink); color: var(--paper); }
+/* walk: then and now with a slider */
+.w-cmp { position: absolute; inset: 0; display: grid; place-items: center; align-content: center; gap: 6px; padding: 96px 28px 270px; z-index: 1; background: #120f0c; }
+.cmp-frame { position: relative; width: min(100%, 900px); aspect-ratio: 4 / 3; max-height: calc(100vh - 400px); border-radius: 4px; overflow: hidden; }
+.cmp-frame img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+#cmp-old { clip-path: inset(0 calc(100% - var(--cut, 50%)) 0 0); filter: sepia(.15); }
+.cmp-line { position: absolute; top: 0; bottom: 0; left: var(--cut, 50%); width: 2px; margin-left: -1px; background: var(--fg); box-shadow: 0 0 0 1px #0006; pointer-events: none; }
+.cmp-frame input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: ew-resize; margin: 0; }
+.cmp-cap { color: var(--muted); font-size: .74rem; text-align: center; }
+.cmp-cap a { color: inherit; }
+@media (max-width: 760px) { .w-cmp { padding: 78px 12px 220px; } .cmp-frame { max-height: calc(64vh - 310px); } }
+
+.w-top, .w-bottom { z-index: 2; }
+/* a country: one wide card, then its towns as a list */
+.city-card.wide { grid-column: 1 / -1; aspect-ratio: 16 / 7; }
+.towns { grid-column: 1 / -1; display: grid; gap: 10px; }
+.towns input { border: 1px solid rgba(27, 23, 19, .25); border-radius: 999px; padding: 8px 14px; background: #fff8; color: var(--ink); }
+#town-list { display: flex; flex-wrap: wrap; gap: 6px; }
+#town-list button { border: 1px solid rgba(27, 23, 19, .2); background: var(--paper-2); border-radius: 999px; padding: 4px 11px; font-size: .86rem; cursor: pointer; color: var(--ink); }
+#town-list button small { color: #8a7c69; margin-left: 2px; }
+#town-list button:hover { background: var(--ink); color: var(--paper); }

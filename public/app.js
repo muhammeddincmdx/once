@@ -17,6 +17,12 @@
       nearest: (name, km) => `No old photos right here yet. The nearest are in ${name}, ${km} away.`,
       go: 'Open', locating: 'Finding where you are…', noLocation: 'Your location is not available. Search a city instead.',
       by: 'Photo', on: 'Wikimedia Commons', unknownYear: 'year unknown', around: (y) => `around ${y}`, kmAway: (km) => `${km} from your pin`,
+      homeH: 'Old photographs of cities, street by street', homeLede: 'Pick a city, then a quarter, and walk it the way it looked a hundred years ago. Every photo is freely licensed.',
+      noteTR: 'Every freely licensed old photo we could find: Ottoman-era studios, travellers, archives across Europe. Small towns may have only a few.',
+      everyTown: 'Every town and village', countryN: (t, n) => `${t} towns and villages · ${n} photos`, townSearch: 'Find a town or village',
+      countryNote: "Photos of the country's listed buildings, street by street, from the 1890s to the 1960s.",
+      spots: 'Most photographed places',
+      deep: 'Cities to walk', fewer: 'Fewer photos so far', areas: 'Quarters', compare: 'Compare with today', compareOff: 'Back to the old photo', pinnedN: (n) => `${n} photos on the map`,
       walks: 'Walk a city', keysHint: '← → to walk · space for auto', walk: 'Walk the city', walkHere: 'Walk from here', auto: 'Auto walk', pause: 'Pause', nextStop: 'Next stop', prevStop: 'Back', walkOn: 'Walk on',
       stopN: (n, all) => `stop ${n} of ${all}`, walkDone: 'You have seen every spot of this city.', noWalk: 'Too few photos with a known spot here to walk.',
       today: 'Today', todayHere: 'Today here', satView: 'Satellite', mapView: 'Map', back: 'Back to the photo', then: 'Then', now: 'Now', lookingToday: 'Looking for recent photos of this place…', noToday: 'No recent photos of this spot on Wikimedia Commons yet.',
@@ -31,6 +37,12 @@
       nearest: (name, km) => `Burada henüz eski fotoğraf yok. En yakını ${name}, ${km} uzakta.`,
       go: 'Aç', locating: 'Konumun bulunuyor…', noLocation: 'Konumuna ulaşılamadı. Onun yerine bir şehir ara.',
       by: 'Fotoğraf', on: 'Wikimedia Commons', unknownYear: 'yılı bilinmiyor', around: (y) => `${y} civarı`, kmAway: (km) => `iğnenden ${km} uzakta`,
+      homeH: 'Şehirlerin eski fotoğrafları, sokak sokak', homeLede: 'Bir şehir, sonra bir semt seç ve oranın yüz yıl önceki halini sokak sokak gez. Bütün fotoğraflar serbest lisanslı.',
+      noteTR: 'Bulabildiğimiz bütün serbest lisanslı eski fotoğraflar: Osmanlı dönemi stüdyoları, gezginler, Avrupa arşivleri. Küçük yerlerde yalnızca birkaç kare olabilir.',
+      everyTown: 'Her kasaba, her köy', countryN: (t, n) => `${t} kasaba ve köy · ${n} fotoğraf`, townSearch: 'Kasaba ya da köy ara',
+      countryNote: "Ülkenin tescilli yapılarının fotoğrafları, sokak sokak, 1890'lardan 1960'lara.",
+      spots: 'Öne çıkan yerler',
+      deep: 'Gezilecek şehirler', fewer: 'Henüz az fotoğraflı', areas: 'Semtler', compare: 'Bugünle karşılaştır', compareOff: 'Eski fotoğrafa dön', pinnedN: (n) => `${n} fotoğraf haritada`,
       walks: 'Bir şehri gez', keysHint: '← → ile yürü · boşluk: otomatik', walk: 'Şehri gez', walkHere: 'Buradan gez', auto: 'Otomatik gez', pause: 'Durdur', nextStop: 'Sonraki durak', prevStop: 'Geri', walkOn: 'Buradan yürü',
       stopN: (n, all) => `${all} noktadan ${n}.`, walkDone: 'Bu şehrin bütün noktalarını gezdin.', noWalk: 'Burada gezilecek kadar yeri belli fotoğraf yok.',
       today: 'Bugün', todayHere: 'Burası bugün', satView: 'Uydu', mapView: 'Harita', back: 'Fotoğrafa dön', then: 'O zaman', now: 'Şimdi', lookingToday: 'Buranın yeni fotoğrafları aranıyor…', noToday: "Wikimedia Commons'ta bu noktanın yeni fotoğrafı henüz yok.",
@@ -71,40 +83,31 @@
   // street-level base map from OpenFreeMap (OpenStreetMap data, free, no key); our layers go on top
   const map = new maplibregl.Map({
     container: 'map',
-    style: 'https://tiles.openfreemap.org/styles/liberty',
-    center: [20, 30],
-    zoom: mobile ? 0.9 : 1.7,
-    minZoom: 0,
+    style: '/paper.json',   // OpenFreeMap's Liberty recoloured as an old paper map (scripts/paper_style.py)
+    center: [20, 38],
+    zoom: mobile ? 1.6 : 2.6,
+    minZoom: 1.5,
     maxZoom: 18,
     attributionControl: false,
   });
   const EMPTY = { type: 'FeatureCollection', features: [] };
   map.on('style.load', () => {
-    map.setProjection({ type: 'globe' });
-    // satellite under the roads and names: Sentinel-2 cloudless 2016 by EOX (CC BY 4.0, free, no key; about 10 m per pixel)
-    map.addSource('sat', { type: 'raster', tileSize: 256, maxzoom: 15,
-      tiles: ['https://tiles.maps.eox.at/wmts/1.0.0/s2cloudless_3857/default/g/{z}/{y}/{x}.jpg'],
-      attribution: '<a href="https://s2maps.eu" target="_blank" rel="noopener">Sentinel-2 cloudless</a> by EOX (Copernicus Sentinel data 2016)' });
-    const firstLine = map.getStyle().layers.find((l) => l.type === 'line' || l.type === 'symbol');
-    map.addLayer({ id: 'sat', type: 'raster', source: 'sat',
-      paint: { 'raster-saturation': -0.1, 'raster-resampling': 'linear' } }, firstLine && firstLine.id);
-    setBase(base);
     map.addSource('cities', { type: 'geojson', data: EMPTY });
     map.addSource('pins', { type: 'geojson', data: EMPTY, cluster: true, clusterRadius: 28, clusterMaxZoom: 15 });
     map.addSource('focus', { type: 'geojson', data: EMPTY });
     map.addLayer({ id: 'city-dots', type: 'circle', source: 'cities', maxzoom: 9,
-      paint: { 'circle-color': '#d9a54a', 'circle-opacity': 0.9, 'circle-stroke-color': '#1b1713', 'circle-stroke-width': 1.5,
+      paint: { 'circle-color': '#8a3b1c', 'circle-opacity': 0.85, 'circle-stroke-color': '#efe6d3', 'circle-stroke-width': 1.5,
         'circle-radius': ['interpolate', ['linear'], ['get', 'n'], 25, 5, 600, 13] } });
     map.addSource('walk', { type: 'geojson', data: EMPTY });
     map.addLayer({ id: 'walk', type: 'line', source: 'walk', layout: { 'line-cap': 'round', 'line-join': 'round' },
-      paint: { 'line-color': '#e8b25a', 'line-width': 4, 'line-opacity': 0.9, 'line-dasharray': [1.2, 1.6] } });
+      paint: { 'line-color': '#8a3b1c', 'line-width': 3.5, 'line-opacity': 0.85, 'line-dasharray': [1.2, 1.6] } });
     map.addLayer({ id: 'clusters', type: 'circle', source: 'pins', filter: ['has', 'point_count'], minzoom: 7,
-      paint: { 'circle-color': '#1b1713', 'circle-opacity': 0.9, 'circle-stroke-color': '#e8b25a', 'circle-stroke-width': 2,
+      paint: { 'circle-color': '#efe6d3', 'circle-opacity': 0.95, 'circle-stroke-color': '#8a3b1c', 'circle-stroke-width': 2.5,
         'circle-radius': ['step', ['get', 'point_count'], 8, 5, 11, 20, 15] } });
     map.addLayer({ id: 'pin', type: 'circle', source: 'pins', filter: ['!', ['has', 'point_count']], minzoom: 7,
-      paint: { 'circle-color': '#e8b25a', 'circle-radius': 6, 'circle-stroke-color': '#1b1713', 'circle-stroke-width': 2 } });
+      paint: { 'circle-color': '#8a3b1c', 'circle-radius': 6, 'circle-stroke-color': '#efe6d3', 'circle-stroke-width': 2 } });
     map.addLayer({ id: 'focus', type: 'circle', source: 'focus',
-      paint: { 'circle-color': 'rgba(0,0,0,0)', 'circle-radius': 14, 'circle-stroke-color': '#1b1713', 'circle-stroke-width': 3 } });
+      paint: { 'circle-color': 'rgba(0,0,0,0)', 'circle-radius': 14, 'circle-stroke-color': '#2b1b0e', 'circle-stroke-width': 3 } });
     styleReady = true;
     if (pending) { pending(); pending = null; }
   });
@@ -112,23 +115,6 @@
   map.touchZoomRotate.disableRotation();
   map.dragRotate.disable();
 
-  // satellite or the plain street map; on satellite the roads are drawn thinner so the ground shows through
-  let base = store.get('once-base') || 'sat';
-  function setBase(b) {
-    base = b; store.set('once-base', b);
-    const btn = $('basemap');
-    if (btn) { btn.classList.toggle('on', b === 'sat'); btn.querySelector('span').textContent = b === 'sat' ? t('mapView') : t('satView'); }
-    if (!map.getLayer('sat')) return;
-    map.setLayoutProperty('sat', 'visibility', b === 'sat' ? 'visible' : 'none');
-    // the satellite is 10 m a pixel, so it stays (softly stretched) at street level instead of turning into the map;
-    // the roads get clearer as you zoom in so the streets can be followed, and the map's own fills stay hidden
-    for (const l of map.getStyle().layers) {
-      if (l.type === 'line' && /road|highway|street|path|bridge|tunnel|rail|transit/.test(l.id)) {
-        map.setPaintProperty(l.id, 'line-opacity', b === 'sat' ? ['interpolate', ['linear'], ['zoom'], 10, 0.45, 16, 0.8] : 1);
-      }
-      if ((l.type === 'fill' || l.type === 'fill-extrusion') && l.id !== 'sat') map.setLayoutProperty(l.id, 'visibility', b === 'sat' ? 'none' : 'visible');
-    }
-  }
   const LAYERS = ['city-dots', 'clusters', 'pin'];
   function setLayer(on) { LAYERS.forEach((l) => map.getLayer(l) && map.setLayoutProperty(l, 'visibility', on ? 'visible' : 'none')); }
   function focusAt(lat, lon) {
@@ -142,8 +128,7 @@
       fetch('/data/pins.json').then((r) => r.json()).catch(() => ({ cities: [], pins: [] })),
     ]);
     const n = cities.reduce((s, c) => s + c.n, 0);
-    const walks = [...cities].sort((a, b) => b.pins - a.pins).slice(0, 5);
-    $('walks').innerHTML = `<small>${esc(t('walks'))}</small>` + walks.map((c) => `<button class="chip" data-walk="${esc(c.slug)}">${esc(c.name)}</button>`).join('');
+    renderHome();
     $('count').textContent = t('count', fmtN(n), fmtN(cities.length), fmtN(pins.pins.length));
     const put = () => {
       map.getSource('cities').setData({ type: 'FeatureCollection', features: cities.map((c) => ({ type: 'Feature', properties: { slug: c.slug, n: c.n }, geometry: { type: 'Point', coordinates: [c.lon, c.lat] } })) });
@@ -171,6 +156,7 @@
       (center ? `<button data-dec="today">${esc(t('today'))}</button>` : '');
     $('decades').hidden = decs.length < 2 && !center;
     $('p-walk').hidden = !items.some((x) => 'lat' in x.p);
+    $('areas').hidden = true;
     $('panel').hidden = false;
     $('grid').scrollTop = 0;
     renderGrid();
@@ -185,7 +171,7 @@
     }
     $('grid').innerHTML = list.slice(0, view.shown).map((x, k) => {
       const yr = x.p.y ? x.p.y : x.p.dec;
-      return `<button data-k="${k}"><img loading="lazy" src="${esc(thumb(x.p.th, 330))}" alt="${esc(x.p.name)}" /><span><b>${esc(yr)}</b>${esc(x.p.place || x.p.name)}</span></button>`;
+      return `<button data-k="${k}"><img loading="lazy" src="${esc(thumb(x.p.th, 330))}" alt="${esc(x.p.name)}" /><span><b>${esc(yr)}</b>${esc(caption(x))}</span></button>`;
     }).join('');
     $('more').hidden = list.length <= view.shown;
   }
@@ -200,11 +186,36 @@
     const mid = (a) => a.sort((x, y) => x - y)[Math.floor(a.length / 2)];
     return { lat: mid(pinned.map((p) => p.lat)), lon: mid(pinned.map((p) => p.lon)), r: 1200 };
   }
+  // the quarters of a city: hand-picked where we know the city, otherwise its most photographed places
+  const AREAS = {
+    istanbul: [['Sultanahmet', 41.0055, 28.9768, 0.8], ['Eminönü', 41.0170, 28.9705, 0.6], ['Süleymaniye', 41.0160, 28.9640, 0.5],
+      ['Galata', 41.0256, 28.9741, 0.6], ['Pera', 41.0335, 28.9775, 0.7], ['Tophane', 41.0270, 28.9820, 0.5], ['Dolmabahçe', 41.0392, 29.0000, 0.7],
+      ['Üsküdar', 41.0230, 29.0150, 1.2], ['Boğaz', 41.0850, 29.0550, 4.5]],
+  };
+  function areasOf(slug, data) {
+    if (AREAS[slug]) return AREAS[slug].map(([name, lat, lon, r]) => ({ name, lat, lon, r }));
+    const by = new Map();
+    data.forEach((p) => { if (p.place && 'lat' in p) by.set(p.place, (by.get(p.place) || []).concat([p])); });
+    return [...by.entries()].filter(([, l]) => l.length >= 4).sort((a, b) => b[1].length - a[1].length).slice(0, 8)
+      .map(([name, l]) => ({ name, lat: l[0].lat, lon: l[0].lon, r: 0.35 }));
+  }
   async function openCity(slug, note) {
     const c = bySlug(slug);
     if (!c) return;
     const data = await cityData(slug);
     openPanel({ kicker: t('city'), title: c.name, items: data.map((p, i) => ({ slug, i, p })), note: note || t('cityNote'), center: oldCenter(data, c) });
+    const areas = areasOf(slug, data).map((a) => ({ ...a, n: data.filter((p) => 'lat' in p && km(a.lat, a.lon, p.lat, p.lon) <= a.r).length })).filter((a) => a.n >= 2);
+    $('areas').innerHTML = areas.length ? `<small>${esc(t(AREAS[slug] ? 'areas' : 'spots'))}</small>` + areas.map((a, k) => `<button data-area="${k}">${esc(a.name)} <small>${a.n}</small></button>`).join('') : '';
+    $('areas').hidden = !areas.length;
+    $('areas').onclick = async (e) => {
+      const b = e.target.closest('[data-area]');
+      if (!b) return;
+      const a = areas[+b.dataset.area];
+      await fly(a.lat, a.lon, a.r > 2 ? 12.5 : 15);
+      const items = data.map((p, i) => ({ slug, i, p })).filter((x) => 'lat' in x.p && km(a.lat, a.lon, x.p.lat, x.p.lon) <= a.r);
+      openPanel({ kicker: c.name, title: a.name, items, center: { lat: a.lat, lon: a.lon, r: Math.round(a.r * 1000) } });
+      $('areas').hidden = true;
+    };
     history.replaceState(null, '', `#c=${slug}`);
     mdHit('city');
   }
@@ -250,6 +261,7 @@
     return new Promise((res) => {
       map.flyTo({ center: [lon, lat], zoom, duration: 1600, padding: mobile ? { bottom: innerHeight * 0.55 } : { right: 460 } });
       map.once('moveend', res);
+      setTimeout(res, 2200);   // a hidden tab never finishes the animation; carry on anyway
     });
   }
 
@@ -338,7 +350,7 @@
     const x = list[vk], p = x.p, c = bySlug(x.slug);
     $('v-img').src = p.th;
     $('v-img').alt = p.name;
-    $('v-title').textContent = p.name;
+    $('v-title').textContent = pretty(p.name);
     const when = p.dec === 'today' ? `${t('today')} · ${p.y}` : p.y ? String(p.y) : t('around', p.dec);
     $('v-meta').textContent = [when, p.place, c && c.name].filter(Boolean).join(' · ');
     $('v-desc').textContent = p.desc && p.desc !== p.name ? p.desc : '';
@@ -459,7 +471,6 @@
   $('more').addEventListener('click', () => { view.shown += PAGE; renderGrid(); });
   $('p-close').addEventListener('click', closePanel);
   $('layer').addEventListener('change', (e) => setLayer(e.target.checked));
-  $('basemap').addEventListener('click', () => setBase(base === 'sat' ? 'map' : 'sat'));
 
   /* ---------- walk: the city stop by stop, the map following ---------- */
   // A stop is a spot with one or more photos (within 40 m). "Next" goes to the nearest spot not seen yet; the arrows
@@ -474,6 +485,16 @@
     const x = Math.cos(a.lat * r) * Math.sin(b.lat * r) - Math.sin(a.lat * r) * Math.cos(b.lat * r) * Math.cos((b.lon - a.lon) * r);
     return (Math.atan2(y, x) / r + 360) % 360;
   }
+  // archive titles carry catalogue codes: "PZ 6192 Constantinople, Turkey, 1890s", "Galata (52557114105)", "… LCCN2003677059"
+  const pretty = (n) => String(n || '')
+    .replace(/^(?:[A-Z]{1,4}[\s.-]?\d[\w.-]*\s+)+/, '')
+    .replace(/\s*\(\d{6,}\)|\s*LCCN\s?\d+|\s*LOC\s+\w+\.\d+/g, '')
+    .replace(/,?\s*(1[89]\d0s|ca\.?\s*1[89]\d\d|1[89]\d\d)\s*$/, '')
+    .replace(/,\s*(Turkey|Türkiye|Ottoman Empire)\s*$/i, '')
+    .replace(/\s{2,}/g, ' ').trim() || String(n || '');
+  // survey titles like "Aanzicht" (view) or "Exterieur" say nothing: show the street, else the town
+  const GENERIC = /^(aanzicht|exterieur|overzicht|zicht|gezicht|voorgevel|achtergevel|zijgevel|straatbeeld|panorama|view|vue|ansicht)\b/i;
+  const caption = (x) => x.p.place || (GENERIC.test(pretty(x.p.name)) ? ((bySlug(x.slug) || {}).name || pretty(x.p.name)) : pretty(x.p.name));
   function stopsOf(slug, data) {
     const stops = [];
     data.forEach((p, i) => {
@@ -485,7 +506,7 @@
     stops.forEach((s) => {
       s.items.sort((a, b) => yearOf(a.p) - yearOf(b.p));
       const named = s.items.find((x) => x.p.place);
-      s.name = named ? named.p.place : s.items[0].p.name;
+      s.name = named ? named.p.place : pretty(s.items[0].p.name);
     });
     return stops;
   }
@@ -533,7 +554,7 @@
     const src = map.getSource('walk');
     if (src) src.setData(w.trail.length > 1 ? { type: 'Feature', geometry: { type: 'LineString', coordinates: w.trail.map((n) => [w.stops[n].lon, w.stops[n].lat]) } } : EMPTY);
     focusAt(s.lat, s.lon);
-    map.flyTo({ center: [s.lon, s.lat], zoom: base === 'sat' ? 15.3 : 16, duration: 1500, essential: true,
+    map.flyTo({ center: [s.lon, s.lat], zoom: 16, duration: 1500, essential: true,
       padding: mobile ? { top: innerHeight * 0.62, bottom: 8, left: 8, right: 8 } : { left: Math.min(innerWidth * 0.6, innerWidth - 340), top: 40, bottom: 40, right: 40 } });
     history.replaceState(null, '', `#w=${w.slug}@${s.lat.toFixed(5)},${s.lon.toFixed(5)}`);
   }
@@ -569,7 +590,48 @@
     if (on) on.scrollIntoView({ block: 'nearest', inline: 'center' });
     const n = nextStop();   // load the next stop's photo ahead
     if (n != null) new Image().src = w.stops[n].items[0].p.th;
+    closeCompare();
+    // is there a recent photo of this spot to compare with? (asked quietly; the button shows only if there is)
+    $('w-compare').hidden = true;
+    const here = s;
+    // a recent photo taken nearby is not enough (from beside Galata Tower people photograph the Süleymaniye across the
+    // water): it must also name the place, so the two pictures show the same thing
+    const names = [...new Set(here.items.map((x) => x.p.place).filter(Boolean))].map(fold).filter((n) => n.length >= 4);
+    w.now = null;
+    if (names.length) todayNear(s.lat, s.lon, 400).then((now) => {
+      if (walk !== w || w.stops[w.at] !== here) return;
+      // the place must be the subject, not the viewpoint: "Süleymaniye Mosque viewed from Galata Tower" does not count
+      const subject = (x, wd) => {
+        const t2 = fold(x.name), at = t2.indexOf(wd);
+        return at >= 0 && !/\b(from|view from|viewed from|seen from|uzerinden|vom|depuis|desde)\b/.test(t2.slice(0, at)) && !new RegExp(wd + "[a-z']*(den|dan|ten|tan)\\b").test(t2);
+      };
+      const same = now.find((x) => names.some((n) => subject(x, n)));   // the whole name: "Galata" alone is also a bridge and a quarter
+      if (!same) return;
+      w.now = same;
+      $('w-compare').hidden = false;
+    });
   }
+  function openCompare() {
+    const w = walk;
+    if (!w || !w.now) return;
+    setAuto(false);
+    const p = w.stops[w.at].items[w.k].p;
+    $('cmp-old').src = p.th;
+    $('cmp-new').src = w.now.th;
+    $('cmp-new-cap').innerHTML = `${esc(t('today'))} · ${esc(w.now.y)} · ${credit(w.now)}`;
+    $('cmp-range').value = 50;
+    $('w-cmp').style.setProperty('--cut', '50%');
+    $('w-cmp').hidden = false;
+    $('w-compare').querySelector('span').textContent = t('compareOff');
+    $('walk').classList.add('comparing');
+  }
+  function closeCompare() {
+    $('w-cmp').hidden = true;
+    $('walk').classList.remove('comparing');
+    $('w-compare').querySelector('span').textContent = t('compare');
+  }
+  $('w-compare').addEventListener('click', () => ($('w-cmp').hidden ? openCompare() : closeCompare()));
+  $('cmp-range').addEventListener('input', (e) => $('w-cmp').style.setProperty('--cut', `${e.target.value}%`));
   function nextStop() {
     const w = walk, here = w.stops[w.at];
     let best = null, bd = Infinity;
@@ -652,12 +714,79 @@
     const first = view.items.find((x) => 'lat' in x.p) || view.items[0];
     if (first) startWalk(first.slug, view.center || ('lat' in first.p ? first.p : null));
   });
-  $('walks').addEventListener('click', async (e) => {
-    const b = e.target.closest('[data-walk]');
+  // Once goes deep before it goes wide: the cities with enough photos on the map come first, as cards to walk;
+  // the rest are listed below until their archives are added
+  const DEEP = 60;
+  // countries whose archives reach every town and village: one card each, the towns inside
+  const COUNTRIES = {
+    TR: { tr: 'Türkiye', en: 'Türkiye', lat: 39.2, lon: 35.2, zoom: 5.4, note: 'noteTR' },
+    NL: { tr: 'Hollanda', en: 'The Netherlands', lat: 52.25, lon: 5.4, zoom: 7, note: 'countryNote' },
+  };
+  // a country's towns: those gathered for it, and its big cities too
+  const townsOf = (cc) => {
+    // a big city can also have been gathered as a town (İzmir twice): keep the one with more photos
+    const best = new Map();
+    cities.filter((c) => c.cc === cc && (c.group === cc || c.nl || !c.group)).forEach((c) => {
+      const k = fold(c.name);
+      if (!best.has(k) || best.get(k).n < c.n) best.set(k, c);
+    });
+    return [...best.values()];
+  };
+  function renderHome() {
+    const big = cities.filter((c) => !c.nl && !c.group);
+    const deep = big.filter((c) => c.pins >= DEEP).sort((a, b) => (b.slug === 'istanbul') - (a.slug === 'istanbul') || b.pins - a.pins);
+    const rest = big.filter((c) => c.pins < DEEP).sort((a, b) => a.name.localeCompare(b.name, lang));
+    const countries = Object.keys(COUNTRIES).map((cc) => ({ cc, towns: townsOf(cc) })).filter((x) => x.towns.length);
+    $('home-cards').innerHTML = (countries.length ? `<small class="h-label">${esc(t('everyTown'))}</small>` + countries.map(({ cc, towns }) => {
+      const hero = towns.slice().sort((a, b) => b.n - a.n).find((c) => c.hero);
+      return `<button class="city-card wide" data-country="${cc}">${hero ? `<img loading="lazy" src="${esc(thumb(hero.hero, 500))}" alt="" />` : '<span class="ph"></span>'}
+        <span class="cc-text"><b>${esc(COUNTRIES[cc][lang] || COUNTRIES[cc].en)}</b><small>${esc(t('countryN', fmtN(towns.length), fmtN(towns.reduce((s, c) => s + c.n, 0))))}</small></span></button>`;
+    }).join('') : '') + `<small class="h-label">${esc(t('deep'))}</small>` + deep.map((c) => `<button class="city-card" data-city="${esc(c.slug)}">
+      ${c.hero ? `<img loading="lazy" src="${esc(thumb(c.hero, 500))}" alt="" />` : '<span class="ph"></span>'}
+      <span class="cc-text"><b>${esc(c.name)}</b><small>${esc(t('pinnedN', fmtN(c.pins)))} · ${esc(c.from)}–${esc(c.to)}</small></span></button>`).join('');
+    $('home-more').innerHTML = `<small class="h-label">${esc(t('fewer'))}</small><p>` + rest.map((c) => `<button data-city="${esc(c.slug)}">${esc(c.name)}</button>`).join(' · ') + '</p>';
+  }
+  // a country's panel: its towns and villages, the most photographed first, and a filter box
+  async function openCountry(cc) {
+    const towns = townsOf(cc).sort((a, b) => b.n - a.n);
+    const co = COUNTRIES[cc];
+    await fly(co.lat, co.lon, co.zoom);
+    view = null;
+    $('intro').hidden = true;
+    $('p-kicker').textContent = t('everyTown');
+    $('p-title').textContent = co[lang] || co.en;
+    $('p-sub').textContent = t('countryN', fmtN(towns.length), fmtN(towns.reduce((s, c) => s + c.n, 0)));
+    ['decades', 'areas', 'p-walk', 'more'].forEach((id) => { $(id).hidden = true; });
+    $('p-note').hidden = false;
+    $('p-note').textContent = t(co.note);
+    const draw = (f) => {
+      const list = f ? towns.filter((c) => fold(c.name).includes(f)) : towns;
+      $('town-list').innerHTML = list.slice(0, 400).map((c) => `<button data-city="${esc(c.slug)}">${esc(c.name)} <small>${fmtN(c.n)}</small></button>`).join('');
+    };
+    $('grid').innerHTML = `<div class="towns"><input id="town-q" type="search" placeholder="${esc(t('townSearch'))}" autocomplete="off" /><div id="town-list"></div></div>`;
+    draw('');
+    $('town-q').addEventListener('input', (e) => draw(fold(e.target.value.trim())));
+    $('panel').hidden = false;
+    history.replaceState(null, '', `#k=${cc}`);
+    mdHit('country');
+  }
+  $('panel').addEventListener('click', async (e) => {
+    const b = e.target.closest('#town-list [data-city]');
     if (!b) return;
-    const c = bySlug(b.dataset.walk);
-    await fly(c.lat, c.lon, 11);
-    startWalk(c.slug);
+    const c = bySlug(b.dataset.city);
+    await fly(c.lat, c.lon, 15);
+    openCity(c.slug);
+  });
+  $('intro').addEventListener('click', async (e) => {
+    const k = e.target.closest('[data-country]');
+    if (k) { openCountry(k.dataset.country); return; }
+    const b = e.target.closest('[data-city]');
+    if (!b) return;
+    const c = bySlug(b.dataset.city);
+    const data = await cityData(c.slug);
+    const at = oldCenter(data, c);
+    await fly(at.lat, at.lon, 13);
+    openCity(c.slug);
   });
   $('v-walk').addEventListener('click', () => { const x = filtered()[vk]; if (x && 'lat' in x.p) startWalk(x.slug, x.p, x.i); });
 
@@ -671,13 +800,12 @@
     toast.t = setTimeout(() => { el.hidden = true; }, ms);
   }
   function applyLang() {
-    setBase(base);
     document.documentElement.lang = lang;
     document.querySelectorAll('[data-t]').forEach((el) => { el.textContent = t(el.dataset.t); });
     $('q').placeholder = t('search');
     $('q').setAttribute('aria-label', t('search'));
     document.querySelectorAll('[data-lang]').forEach((b) => b.classList.toggle('on', b.dataset.lang === lang));
-    if (cities.length && $('walks').firstChild) $('walks').firstChild.textContent = t('walks');
+    if (cities.length) renderHome();
     if (cities.length) $('count').textContent = t('count', fmtN(cities.reduce((s, c) => s + c.n, 0)), fmtN(cities.length), fmtN(pins.pins.length));
   }
   document.querySelectorAll('[data-lang]').forEach((b) => b.addEventListener('click', () => {
@@ -695,6 +823,8 @@
     const c = h.match(/^c=([a-z0-9-]+)$/);
     const at = h.match(/^at=(-?[\d.]+),(-?[\d.]+)$/);
     const w = h.match(/^w=([a-z0-9-]+)@(-?[\d.]+),(-?[\d.]+)$/);
+    const k = h.match(/^k=([A-Z]{2})$/);
+    if (k && COUNTRIES[k[1]]) { await openCountry(k[1]); return; }
     if (w && bySlug(w[1])) { await startWalk(w[1], { lat: +w[2], lon: +w[3] }); return; }
     if (c && bySlug(c[1])) { const x = bySlug(c[1]); await fly(x.lat, x.lon, 12); await openCity(x.slug); }
     else if (at) { await fly(+at[1], +at[2], 15); await openAround(+at[1], +at[2]); }

@@ -143,6 +143,8 @@ def members(cat: str, kind: str, limit: int = 2000) -> list[dict]:
 
 
 def slug(s: str) -> str:
+    # dotless ı and ø/æ/ß have no ASCII base letter to fall back to; spell them out first ("Yıldız" -> "yildiz")
+    s = s.translate(str.maketrans({"ı": "i", "İ": "I", "ø": "o", "Ø": "O", "æ": "ae", "ß": "ss", "ł": "l", "Ł": "L"}))
     s = unicodedata.normalize("NFKD", s).encode("ascii", "ignore").decode()
     return re.sub(r"[^a-z0-9]+", "-", s.lower()).strip("-")
 
@@ -292,6 +294,8 @@ def describe(files: list[dict]) -> list[dict]:
                     PEOPLE.search(f["title"] + " " + desc[:300] + " " + strip_html(m.get("ObjectName", {}).get("value"))):
                 continue
             f["cats"] = [c["title"][9:] for c in p.get("categories", [])]
+            if indoors({**f, "desc": desc, "name": strip_html(m.get("ObjectName", {}).get("value"))}):
+                continue
             cats = " | ".join(c["title"] for c in p.get("categories", []))
             if not PHOTO_CAT.search(cats) or ART_CAT.search(cats):
                 continue
@@ -396,6 +400,94 @@ def person_cats(cats: set[str]) -> set[str]:
     return {c for c, b in base.items() if b in human}
 
 
+# Once shows streets and buildings from outside. Interiors (a mosque's prayer hall, a palace salon, a museum room)
+# are recognised by their title, caption or categories, in the languages old captions are written in.
+INTERIOR = re.compile(r"\b(interiors?|interior of|inside|indoors?|inneres|innenansicht|innenraum|interieur|intérieur|interno|interni|"
+                      r"iç ?mekân|iç ?mekan|içi\b|içeriden|throne room|taht odası|reception room|salon|salle|saal|mihrab|minbar|minber|mimber|"
+                      r"chandelier|avize|altar|nave|apse|apsis|choir stalls|staircase|stairwell|merdiveni|corridor|koridor|ceiling|tavan|"
+                      r"mosaics? (in|of) the|kubbe içi|dome interior|harem room|library room|ballroom|dining room|bedroom|hall of mirrors)\b", re.I)
+
+
+def indoors(p: dict) -> bool:
+    return bool(INTERIOR.search(" ".join([p.get("title", ""), p.get("name", ""), p.get("desc", "")[:300], *p.get("cats", [])])))
+
+
+# The same photograph often reaches Commons several times, scanned by different archives under different names.
+# A difference hash of a small grey thumbnail recognises the copies; the best one is kept (pinned, dated, larger).
+HASHES = CACHE / "dhash.json"
+
+
+def dhash(url: str) -> int | None:
+    from io import BytesIO
+    from PIL import Image
+    small = re.sub(r"/(\d+)px-([^/]+)$", r"/120px-\2", url)
+    for attempt in range(3):
+        try:
+            data = urllib.request.urlopen(urllib.request.Request(small, headers=UA), timeout=30).read()
+            img = Image.open(BytesIO(data)).convert("L").resize((9, 8))
+            px = list(img.getdata())
+            return sum(1 << i for i in range(64) if px[(i // 8) * 9 + i % 8] > px[(i // 8) * 9 + i % 8 + 1])
+        except Exception:
+            time.sleep(2 * (attempt + 1))
+    return None
+
+
+def dedupe(photos: list[dict]) -> list[dict]:
+    from concurrent.futures import ThreadPoolExecutor
+    known = json.loads(HASHES.read_text("utf-8")) if HASHES.exists() else {}
+    todo = [p for p in photos if known.get(p["title"]) is None]
+    # four at a time: a new connection per thumbnail is slow on its own, and Commons is fine with a few in parallel
+    with ThreadPoolExecutor(4) as pool:
+        for p, h in zip(todo, pool.map(lambda q: dhash(q["th"]), todo)):
+            known[p["title"]] = h
+    CACHE.mkdir(exist_ok=True)
+    HASHES.write_text(json.dumps(known), "utf-8")
+    best = sorted(photos, key=lambda p: ("lat" not in p, not p.get("y"), -(p.get("w") or 0) * (p.get("h") or 0)))
+    kept, seen = [], []
+    for p in best:
+        h = known.get(p["title"])
+        if h is not None and any(bin(h ^ o).count("1") <= 6 for o in seen):
+            continue
+        if h is not None:
+            seen.append(h)
+        kept.append(p)
+    order = {id(p): i for i, p in enumerate(photos)}
+    return sorted(kept, key=lambda p: order[id(p)])
+
+
+def clean_city(city: dict) -> tuple[int, int]:
+    """Interiors and repeated photos out of a city collected before these rules."""
+    path = PUB / "city" / f"{city['slug']}.json"
+    photos = json.loads(path.read_text("utf-8"))
+    for i in range(0, len(photos), 50):
+        d = call(COMMONS, action="query", titles="|".join(p["title"] for p in photos[i:i + 50]), prop="categories", clshow="!hidden", cllimit="max")
+        cats = {pg["title"]: [c["title"][9:] for c in pg.get("categories", [])] for pg in d.get("query", {}).get("pages", {}).values()}
+        for p in photos[i:i + 50]:
+            p["cats"] = cats.get(p["title"], [])
+    inside = [p for p in photos if indoors(p)]
+    photos = [p for p in photos if not indoors(p)]
+    n = len(photos)
+    photos = dedupe(photos)
+    for p in photos:
+        p.pop("cats", None)
+    path.write_text(json.dumps(photos, ensure_ascii=False, separators=(",", ":")), "utf-8")
+    return len(inside), n - len(photos)
+
+
+def clean_old() -> None:
+    state = json.loads(STATE.read_text("utf-8")) if STATE.exists() else {"done": [], "empty": []}
+    done = set(state.setdefault("clean1", []))
+    index = json.loads((PUB / "cities.json").read_text("utf-8")) if (PUB / "cities.json").exists() else []
+    for c in [c for c in index if c["slug"] not in done and not c.get("group")][:REPIN_PER_RUN]:
+        inside, twice = clean_city(c)
+        photos = json.loads((PUB / "city" / f"{c['slug']}.json").read_text("utf-8"))
+        c["n"], c["pins"] = len(photos), sum(1 for p in photos if "lat" in p)
+        state["clean1"].append(c["slug"])
+        print(f"  {c['name']}: {inside} interiors and {twice} repeated photos out, {c['n']} left", flush=True)
+        (PUB / "cities.json").write_text(json.dumps(index, ensure_ascii=False, separators=(",", ":")), "utf-8")
+        STATE.write_text(json.dumps(state, ensure_ascii=False), "utf-8")
+
+
 def without_people(photos: list[dict]) -> list[dict]:
     people = person_cats({c for p in photos for c in p.get("cats", [])})
     return [p for p in photos if not any(c in people or PEOPLE_CAT.search(c) for c in p.get("cats", []))]
@@ -438,11 +530,13 @@ NOT_LANDMARK = {"Q515", "Q1549591", "Q5119", "Q1637706", "Q200250", "Q6256", "Q3
 
 def landmarks(city: dict, km: int = 20) -> list[tuple[re.Pattern, str, float, float]]:
     """Notable places around the city with coordinates and their names in several languages, longest names first."""
-    q = f"""SELECT ?item ?name ?coord ?type WHERE {{
+    q = f"""SELECT ?item ?name ?coord ?type ?en ?tr WHERE {{
       SERVICE wikibase:around {{ ?item wdt:P625 ?coord. bd:serviceParam wikibase:center "Point({city['lon']} {city['lat']})"^^geo:wktLiteral .
         bd:serviceParam wikibase:radius "{km}" . }}
       ?item wikibase:sitelinks ?links. FILTER(?links >= 4)
       OPTIONAL {{ ?item wdt:P31 ?type }}
+      OPTIONAL {{ ?item rdfs:label ?en FILTER(LANG(?en) = "en") }}
+      OPTIONAL {{ ?item rdfs:label ?tr FILTER(LANG(?tr) = "tr") }}
       {{ ?item rdfs:label ?name }} UNION {{ ?item skos:altLabel ?name }}
       FILTER(LANG(?name) IN ("en", "tr", "fr", "de", "nl", "it"))
     }}"""
@@ -454,7 +548,9 @@ def landmarks(city: dict, km: int = 20) -> list[tuple[re.Pattern, str, float, fl
     city_names = re.compile(EXTRA.get(city["name"], {}).get("names", re.escape(city["name"])), re.I)
     items: dict[str, dict] = {}
     for r in rows:
-        it = items.setdefault(r["item"]["value"], {"names": set(), "types": set(), "coord": r["coord"]["value"]})
+        # the name shown for the place, whichever language matched: English, else Turkish, else the matched name
+        it = items.setdefault(r["item"]["value"], {"names": set(), "types": set(), "coord": r["coord"]["value"],
+                                                   "label": (r.get("en") or r.get("tr") or {}).get("value", "")})
         it["names"].add(r["name"]["value"].strip())
         if "type" in r:
             it["types"].add(r["type"]["value"].rsplit("/", 1)[-1])
@@ -469,9 +565,22 @@ def landmarks(city: dict, km: int = 20) -> list[tuple[re.Pattern, str, float, fl
             if not 7 <= len(name) <= 50 or name.lower() in seen or re.search(r"district|province|metropolitan|municipality|il[cç]esi|\bili\b|empire|rijk|reich|empire|convention", name, re.I):
                 continue
             seen.add(name.lower())
-            out.append((re.compile(r"(?<!\w)" + re.escape(name).replace(r"\ ", r"[\s-]+") + r"(?!\w)", re.I), name, round(lat, 6), round(lon, 6)))
+            out.append((re.compile(r"(?<!\w)" + re.escape(name).replace(r"\ ", r"[\s-]+") + r"(?!\w)", re.I), it["label"] or name, round(lat, 6), round(lon, 6)))
     out.sort(key=lambda x: -len(x[1]))
     return out
+
+
+def relabel(photos: list[dict], city: dict) -> int:
+    """Photos pinned by name before places had one name each ("Galatabrug"): give them the place's own name."""
+    marks, n = landmarks(city), 0
+    for p in photos:
+        if p.get("pin") != "name" or not p.get("place"):
+            continue
+        hit = next((m for m in marks if m[0].fullmatch(p["place"])), None)
+        if hit and hit[1] != p["place"]:
+            p["place"] = hit[1]
+            n += 1
+    return n
 
 
 def pin_by_name(photos: list[dict], city: dict) -> int:
@@ -525,13 +634,20 @@ def build_index() -> None:
         path = PUB / "city" / f"{c['slug']}.json"
         if not path.exists():
             continue
-        for pi, p in enumerate(json.loads(path.read_text("utf-8"))):
+        photos = json.loads(path.read_text("utf-8"))
+        # the cover of the city's card: an early, wide street photo that has a place on the map
+        wide = [p for p in photos if "lat" in p and p.get("place") and (p.get("w") or 0) > (p.get("h") or 1)]
+        if wide:
+            # around 1910: old enough to surprise, late enough to be a sharp street photograph rather than a print
+            c["hero"] = min(wide, key=lambda p: abs((p.get("y") or int(p["dec"][:4]) + 5) - 1910))["th"]
+        for pi, p in enumerate(photos):
             if "lat" in p:
                 pins.append([p["lat"], p["lon"], ci, pi])
             if p.get("place") and "lat" in p:
                 key = (p["place"], c["slug"])
                 e = places.setdefault(key, {"n": p["place"], "c": c["slug"], "lat": p["lat"], "lon": p["lon"], "k": 0})
                 e["k"] += 1
+    (PUB / "cities.json").write_text(json.dumps(cities, ensure_ascii=False, separators=(",", ":")), "utf-8")
     (PUB / "pins.json").write_text(json.dumps({"cities": [c["slug"] for c in cities], "pins": pins}, separators=(",", ":")), "utf-8")
     (PUB / "places.json").write_text(json.dumps(sorted(places.values(), key=lambda e: -e["k"]), ensure_ascii=False, separators=(",", ":")), "utf-8")
     print(f"index: {len(pins)} pins, {len(places)} named places", flush=True)
@@ -548,7 +664,7 @@ def run() -> None:
 
     for c in todo:
         raw = collect(c["name"])
-        photos = spread(without_people(describe(raw))) if raw else []
+        photos = spread(dedupe(without_people(describe(raw)))) if raw else []
         if len(photos) < MIN_FILES:
             state["empty"].append(c["name"])
             print(f"  {c['name']}: {len(photos)} usable, skipped", flush=True)
@@ -575,7 +691,8 @@ def repin_old() -> None:
     state = json.loads(STATE.read_text("utf-8")) if STATE.exists() else {"done": [], "empty": []}
     done = set(state.setdefault("checked5", []))
     index = json.loads((PUB / "cities.json").read_text("utf-8")) if (PUB / "cities.json").exists() else []
-    for c in [c for c in index if c["slug"] not in done][:REPIN_PER_RUN]:
+    # towns gathered country by country (harvest_nl, harvest_tr) are cleaned by their own scripts
+    for c in [c for c in index if c["slug"] not in done and not c.get("group")][:REPIN_PER_RUN]:
         gained = repin(c)
         photos = json.loads((PUB / "city" / f"{c['slug']}.json").read_text("utf-8"))
         c["pins"] = sum(1 for p in photos if "lat" in p)
@@ -607,7 +724,7 @@ def add_extra() -> None:
         path = PUB / "city" / f"{c['slug']}.json"
         old = json.loads(path.read_text("utf-8"))
         have = {p["title"] for p in old}
-        new = [p for p in without_people(in_city(describe([f for f in collect_extra(name) if f["title"] not in have]), name))]
+        new = dedupe([p for p in without_people(in_city(describe([f for f in collect_extra(name) if f["title"] not in have]), name))])
         pin(new, c)
         pin_by_name(old + new, c)
         photos = spread(old + new, PER_DECADE_EXTRA, MAX_FILES_EXTRA)
@@ -627,4 +744,5 @@ if __name__ == "__main__":
     run()
     repin_old()
     add_extra()
+    clean_old()
     build_index()

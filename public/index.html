@@ -19,7 +19,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Young+Serif&family=Instrument+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="/vendor/maplibre-gl.css" />
-  <link rel="stylesheet" href="/style.css?v=5" />
+  <link rel="stylesheet" href="/style.css?v=8" />
   <script type="application/ld+json">{"@context":"https://schema.org","@type":"WebApplication","name":"Once","url":"https://once.mdworks.dev/","applicationCategory":"EducationalApplication","operatingSystem":"Any","description":"Old photographs of the world's cities on a map, from the 1850s to the 1960s, freely licensed from Wikimedia Commons.","offers":{"@type":"Offer","price":"0","priceCurrency":"USD"}}</script>
   <script async src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-5011839648327891" crossorigin="anonymous"></script>
 </head>
@@ -38,15 +38,15 @@
       <span data-t="near">Near me</span>
     </button>
     <label class="chip toggle"><input type="checkbox" id="layer" checked /> <span data-t="layer">Photo layer</span></label>
-    <button class="chip" id="basemap" aria-label="Satellite or map"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M3.5 12h17M12 3.5c2.5 2.6 3.6 5.4 3.6 8.5s-1.1 5.9-3.6 8.5c-2.5-2.6-3.6-5.4-3.6-8.5s1.1-5.9 3.6-8.5z"/></svg><span>Map</span></button>
     <div class="lang"><button data-lang="en">EN</button><button data-lang="tr">TR</button></div>
   </header>
 
-  <aside class="intro" id="intro">
-    <h1 data-t="h1">What did this place look like a hundred years ago?</h1>
-    <p data-t="lede">Tap anywhere on the globe. The dots are old photographs, from the 1850s to the 1960s. Search a city or a landmark, or start from where you are.</p>
+  <aside class="intro home" id="intro">
+    <h1 data-t="homeH">Old photographs of cities, street by street</h1>
+    <p data-t="homeLede">Pick a city, then a quarter, and walk it the way it looked a hundred years ago.</p>
+    <div class="home-cards" id="home-cards"></div>
+    <div class="home-more" id="home-more"></div>
     <p class="count" id="count"></p>
-    <div class="walks" id="walks"></div>
   </aside>
 
   <section class="panel" id="panel" hidden aria-live="polite">
@@ -59,6 +59,7 @@
       </div>
       <button class="x" id="p-close" aria-label="Close">×</button>
     </div>
+    <div class="areas" id="areas" hidden></div>
     <div class="decades" id="decades"></div>
     <div class="grid" id="grid"></div>
     <p class="p-note" id="p-note" hidden></p>
@@ -92,6 +93,11 @@
   <section class="walk" id="walk" hidden aria-live="polite">
     <div class="w-bg" id="w-bg"></div>
     <div class="w-photo"><img alt="" /><img alt="" /><i class="w-spin" aria-hidden="true"></i></div>
+    <div class="w-cmp" id="w-cmp" hidden>
+      <div class="cmp-frame"><img id="cmp-new" alt="" /><img id="cmp-old" alt="" /><i class="cmp-line" aria-hidden="true"></i>
+        <input type="range" id="cmp-range" min="0" max="100" value="50" aria-label="Then and now" /></div>
+      <small class="cmp-cap" id="cmp-new-cap"></small>
+    </div>
     <div class="w-top">
       <div><small class="kicker" id="w-kicker"></small><h2 id="w-title"></h2><p class="w-meta" id="w-meta"></p></div>
       <button class="x" id="w-close" aria-label="Close">×</button>
@@ -102,6 +108,7 @@
         <button class="chip" id="w-back">‹ <span data-t="prevStop">Back</span></button>
         <button class="chip gold" id="w-auto"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg><span data-t="auto">Auto walk</span></button>
         <button class="chip" id="w-next"><span data-t="nextStop">Next stop</span> ›</button>
+        <button class="chip" id="w-compare" hidden>⇆ <span data-t="compare">Compare with today</span></button>
       </div>
       <span class="w-bar" id="w-bar"></span>
       <small class="w-label" id="w-near-label"><span data-t="walkOn">Walk on</span><span class="w-keys" data-t="keysHint"></span></small>
@@ -121,6 +128,6 @@
   <noscript><p style="padding:24px">Once shows old photographs of the world's cities on a map. It needs JavaScript.</p></noscript>
   <script>window.mdHit=function(k){try{navigator.sendBeacon("https://mdworks.dev/api/hit",JSON.stringify({s:location.hostname,p:location.pathname,r:document.referrer,k:k}))}catch(e){}};mdHit()</script>
   <script src="/vendor/maplibre-gl.js"></script>
-  <script src="/app.js?v=11"></script>
+  <script src="/app.js?v=20"></script>
 </body>
 </html>
