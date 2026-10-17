@@ -71,7 +71,7 @@
   }
 
   /* ---------- data ---------- */
-  const DATA_V = 'd1';   // bump when the data changes, so browsers and the CDN fetch it fresh
+  const DATA_V = 'd2';   // bump when the data changes, so browsers and the CDN fetch it fresh
   let cities = [];
   let pins = { cities: [], pins: [] };
   let places = null;
