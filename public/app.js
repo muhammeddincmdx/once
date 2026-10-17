@@ -26,6 +26,7 @@
       deep: 'Cities to walk', fewer: 'Fewer photos so far', areas: 'Quarters', compare: 'Compare with today', compareOff: 'Back to the old photo', pinnedN: (n) => `${n} photos on the map`,
       walks: 'Walk a city', keysHint: '← → to walk · space for auto', walk: 'Walk the city', walkHere: 'Walk from here', auto: 'Auto walk', pause: 'Pause', nextStop: 'Next stop', prevStop: 'Back', walkOn: 'Walk on',
       stopN: (n, all) => `stop ${n} of ${all}`, walkDone: 'You have seen every spot of this city.', noWalk: 'Too few photos with a known spot here to walk.',
+      hint: 'Tap a gold dot to see the old photographs of that place.',
       today: 'Today', todayHere: 'Today here', satView: 'Satellite', mapView: 'Map', back: 'Back to the photo', then: 'Then', now: 'Now', lookingToday: 'Looking for recent photos of this place…', noToday: 'No recent photos of this spot on Wikimedia Commons yet.',
     },
     tr: {
@@ -47,6 +48,7 @@
       deep: 'Gezilecek şehirler', fewer: 'Henüz az fotoğraflı', areas: 'Semtler', compare: 'Bugünle karşılaştır', compareOff: 'Eski fotoğrafa dön', pinnedN: (n) => `${n} fotoğraf haritada`,
       walks: 'Bir şehri gez', keysHint: '← → ile yürü · boşluk: otomatik', walk: 'Şehri gez', walkHere: 'Buradan gez', auto: 'Otomatik gez', pause: 'Durdur', nextStop: 'Sonraki durak', prevStop: 'Geri', walkOn: 'Buradan yürü',
       stopN: (n, all) => `${all} noktadan ${n}.`, walkDone: 'Bu şehrin bütün noktalarını gezdin.', noWalk: 'Burada gezilecek kadar yeri belli fotoğraf yok.',
+      hint: 'Altın noktalara dokun: oranın eski fotoğrafları açılır.',
       today: 'Bugün', todayHere: 'Burası bugün', satView: 'Uydu', mapView: 'Harita', back: 'Fotoğrafa dön', then: 'O zaman', now: 'Şimdi', lookingToday: 'Buranın yeni fotoğrafları aranıyor…', noToday: "Wikimedia Commons'ta bu noktanın yeni fotoğrafı henüz yok.",
     },
   };
@@ -69,28 +71,31 @@
   }
 
   /* ---------- data ---------- */
+  const DATA_V = 'd1';   // bump when the data changes, so browsers and the CDN fetch it fresh
   let cities = [];
   let pins = { cities: [], pins: [] };
   let places = null;
   const cityFiles = new Map();
   const cityData = (slug) => {
-    if (!cityFiles.has(slug)) cityFiles.set(slug, fetch(`/data/city/${slug}.json`).then((r) => r.json()));
+    if (!cityFiles.has(slug)) cityFiles.set(slug, fetch(`/data/city/${slug}.json?${DATA_V}`).then((r) => r.json()));
     return cityFiles.get(slug);
   };
-  const loadPlaces = () => places || fetch('/data/places.json').then((r) => r.json()).then((d) => { places = d; return d; }).catch(() => (places = []));
+  const loadPlaces = () => places || fetch(`/data/live/places.json?${DATA_V}`).then((r) => r.json()).then((d) => { places = d; return d; }).catch(() => (places = []));
   const bySlug = (s) => cities.find((c) => c.slug === s);
 
   /* ---------- map ---------- */
   const mobile = matchMedia('(max-width: 760px)').matches;
-  // street-level base map from OpenFreeMap (OpenStreetMap data, free, no key); our layers go on top
+  // satellite with names on top (scripts/sat_style.py). The open country fills the screen and the map stays on it;
+  // the zoom stops where the imagery does, so the ground never turns into something else under the photos.
   const map = new maplibregl.Map({
     container: 'map',
-    style: '/paper.json',   // OpenFreeMap's Liberty recoloured as an old paper map (scripts/paper_style.py)
-    center: [20, 38],
-    zoom: mobile ? 1.6 : 2.6,
-    minZoom: 1.5,
-    maxZoom: 19.5,
-    maxPitch: 78,
+    style: '/sat.json',
+    bounds: [[25.6, 35.8], [44.9, 42.2]],   // all of Türkiye on any screen, a phone held upright too
+    fitBoundsOptions: { padding: { top: mobile ? 130 : 70, bottom: 20, left: 10, right: 10 } },
+    minZoom: 3.4,
+    maxZoom: 15,
+    maxBounds: [[10, 6], [60, 64]],   // tall enough that a phone held upright can still see the whole country
+    maxPitch: 0,
     attributionControl: false,
   });
   const EMPTY = { type: 'FeatureCollection', features: [] };
@@ -98,19 +103,23 @@
     map.addSource('cities', { type: 'geojson', data: EMPTY });
     map.addSource('pins', { type: 'geojson', data: EMPTY, cluster: true, clusterRadius: 28, clusterMaxZoom: 15 });
     map.addSource('focus', { type: 'geojson', data: EMPTY });
+    // gold on the ground, with a dark ring so it reads over sea, forest and town alike
     map.addLayer({ id: 'city-dots', type: 'circle', source: 'cities', maxzoom: 9,
-      paint: { 'circle-color': '#8a3b1c', 'circle-opacity': 0.85, 'circle-stroke-color': '#efe6d3', 'circle-stroke-width': 1.5,
-        'circle-radius': ['interpolate', ['linear'], ['get', 'n'], 25, 5, 600, 13] } });
+      paint: { 'circle-color': '#e8b25a', 'circle-opacity': 0.95, 'circle-stroke-color': '#1b1713', 'circle-stroke-width': 2,
+        'circle-radius': ['interpolate', ['linear'], ['get', 'n'], 2, 5, 400, 12] } });
     map.addSource('walk', { type: 'geojson', data: EMPTY });
     map.addLayer({ id: 'walk', type: 'line', source: 'walk', layout: { 'line-cap': 'round', 'line-join': 'round' },
-      paint: { 'line-color': '#8a3b1c', 'line-width': 3.5, 'line-opacity': 0.85, 'line-dasharray': [1.2, 1.6] } });
-    map.addLayer({ id: 'clusters', type: 'circle', source: 'pins', filter: ['has', 'point_count'], minzoom: 7,
-      paint: { 'circle-color': '#efe6d3', 'circle-opacity': 0.95, 'circle-stroke-color': '#8a3b1c', 'circle-stroke-width': 2.5,
-        'circle-radius': ['step', ['get', 'point_count'], 8, 5, 11, 20, 15] } });
-    map.addLayer({ id: 'pin', type: 'circle', source: 'pins', filter: ['!', ['has', 'point_count']], minzoom: 7,
-      paint: { 'circle-color': '#8a3b1c', 'circle-radius': 6, 'circle-stroke-color': '#efe6d3', 'circle-stroke-width': 2 } });
+      paint: { 'line-color': '#e8b25a', 'line-width': 3.5, 'line-opacity': 0.9, 'line-dasharray': [1.2, 1.6] } });
+    map.addLayer({ id: 'clusters', type: 'circle', source: 'pins', filter: ['has', 'point_count'], minzoom: 9,
+      paint: { 'circle-color': '#1b1713', 'circle-opacity': 0.9, 'circle-stroke-color': '#e8b25a', 'circle-stroke-width': 2.5,
+        'circle-radius': ['step', ['get', 'point_count'], 9, 5, 12, 20, 16] } });
+    map.addLayer({ id: 'cluster-n', type: 'symbol', source: 'pins', filter: ['has', 'point_count'], minzoom: 9,
+      layout: { 'text-field': ['get', 'point_count_abbreviated'], 'text-font': ['Noto Sans Bold'], 'text-size': 11, 'text-allow-overlap': true },
+      paint: { 'text-color': '#f5eee2' } });
+    map.addLayer({ id: 'pin', type: 'circle', source: 'pins', filter: ['!', ['has', 'point_count']], minzoom: 9,
+      paint: { 'circle-color': '#e8b25a', 'circle-radius': 6.5, 'circle-stroke-color': '#1b1713', 'circle-stroke-width': 2 } });
     map.addLayer({ id: 'focus', type: 'circle', source: 'focus',
-      paint: { 'circle-color': 'rgba(0,0,0,0)', 'circle-radius': 14, 'circle-stroke-color': '#2b1b0e', 'circle-stroke-width': 3 } });
+      paint: { 'circle-color': 'rgba(0,0,0,0)', 'circle-radius': 15, 'circle-stroke-color': '#f5eee2', 'circle-stroke-width': 3 } });
     styleReady = true;
     if (pending) { pending(); pending = null; }
   });
@@ -119,7 +128,6 @@
   map.dragRotate.disable();
 
   const LAYERS = ['city-dots', 'clusters', 'pin'];
-  function setLayer(on) { LAYERS.forEach((l) => map.getLayer(l) && map.setLayoutProperty(l, 'visibility', on ? 'visible' : 'none')); }
   function focusAt(lat, lon) {
     const src = map.getSource('focus');
     if (src) src.setData(lat == null ? { type: 'FeatureCollection', features: [] } : { type: 'Feature', geometry: { type: 'Point', coordinates: [lon, lat] } });
@@ -127,17 +135,15 @@
 
   async function loadData() {
     [cities, pins] = await Promise.all([
-      fetch('/data/cities.json').then((r) => r.json()).catch(() => []),
-      fetch('/data/pins.json').then((r) => r.json()).catch(() => ({ cities: [], pins: [] })),
+      fetch(`/data/live/cities.json?${DATA_V}`).then((r) => r.json()).catch(() => []),
+      fetch(`/data/live/pins.json?${DATA_V}`).then((r) => r.json()).catch(() => ({ cities: [], pins: [] })),
     ]);
-    const n = cities.reduce((s, c) => s + c.n, 0);
-    renderHome();
-    $('count').textContent = t('count', fmtN(n), fmtN(cities.length), fmtN(pins.pins.length));
     const put = () => {
       map.getSource('cities').setData({ type: 'FeatureCollection', features: cities.map((c) => ({ type: 'Feature', properties: { slug: c.slug, n: c.n }, geometry: { type: 'Point', coordinates: [c.lon, c.lat] } })) });
       map.getSource('pins').setData({ type: 'FeatureCollection', features: pins.pins.map(([lat, lon, ci, pi]) => ({ type: 'Feature', properties: { c: pins.cities[ci], i: pi }, geometry: { type: 'Point', coordinates: [lon, lat] } })) });
     };
     if (styleReady) put(); else pending = put;
+    if (!location.hash) toast(t('hint'), 6000);
     route();
   }
 
@@ -145,7 +151,6 @@
   let view = null;   // { items: [{slug, i, p}], dec: 'all', shown }
   function openPanel({ kicker, title, sub, items, note, center }) {
     view = { items, dec: 'all', shown: PAGE, center, today: null };
-    $('intro').hidden = true;
     $('p-kicker').textContent = kicker || '';
     $('p-title').textContent = title;
     $('p-sub').textContent = sub || t('photos', items.length);
@@ -270,16 +275,6 @@
 
   /* ---------- clicks on the map ---------- */
   map.on('click', async (e) => {
-    if (in3d) {   // in 3D a tap on a sign opens it; the nearest (largest) sign wins where they overlap
-      const { clientX: x, clientY: y } = e.originalEvent;
-      let hit = null, best = 0;
-      signs.forEach((s) => {
-        if (s.el.style.display === 'none') return;
-        const r = s.el.querySelector('.card').getBoundingClientRect();
-        if (x >= r.left && x <= r.right && y >= r.top && y <= r.bottom && r.width > best) { hit = s; best = r.width; }
-      });
-      if (hit) { openSign(hit); return; }
-    }
     if (walk) {   // while walking, a tap on the map goes to the nearest spot
       const k = nearestStop(walk.stops, { lat: e.lngLat.lat, lon: e.lngLat.lng });
       if (km(e.lngLat.lat, e.lngLat.lng, walk.stops[k].lat, walk.stops[k].lon) < 0.6) { setAuto(false); goStop(k); }
@@ -296,12 +291,12 @@
       return;
     }
     if (dot) {
-      const c = bySlug(dot.properties.slug);
-      if (map.getZoom() < 6) await fly(c.lat, c.lon, 12);
+      const c = bySlug(dot.properties.slug), at = oldCenter(await cityData(c.slug), c);
+      await fly(at.lat, at.lon, Math.max(map.getZoom(), 13));
       await openCity(c.slug);
       return;
     }
-    await openAround(e.lngLat.lat, ((e.lngLat.lng + 540) % 360) - 180);
+    // a tap on bare ground does nothing: only the gold dots open photos
   });
   map.on('mouseenter', 'pin', () => { map.getCanvas().style.cursor = 'zoom-in'; });
   map.on('mouseleave', 'pin', () => { map.getCanvas().style.cursor = ''; });
@@ -323,7 +318,7 @@
     $('hits').hidden = true;
     $('q').blur();
     if (!r) return;
-    if (r.kind === 'city') { await fly(r.c.lat, r.c.lon, 12); await openCity(r.c.slug); return; }
+    if (r.kind === 'city') { const at = oldCenter(await cityData(r.c.slug), r.c); await fly(at.lat, at.lon, 13); await openCity(r.c.slug); return; }
     await fly(r.p.lat, r.p.lon, 15);
     const data = await cityData(r.p.c);
     const items = data.map((p, i) => ({ slug: r.p.c, i, p })).filter((x) => x.p.place === r.p.n);
@@ -415,7 +410,7 @@
 
   // then and now side by side
   let cmp = null;
-  async function openCompare() {
+  async function viewerToday() {
     const p = filtered()[vk].p;
     $('v-today').disabled = true;
     let now = await todayNear(p.lat, p.lon, 300);
@@ -438,7 +433,7 @@
     $('c-new-cap').innerHTML = `<b>${esc(x.y)} · ${esc(x.name)}</b>${credit(x)}`;
     [...$('c-strip').children].forEach((b, j) => b.classList.toggle('on', j === i));
   }
-  $('v-today').addEventListener('click', openCompare);
+  $('v-today').addEventListener('click', viewerToday);
   $('c-strip').addEventListener('click', (e) => { const b = e.target.closest('button[data-i]'); if (b) showNow(+b.dataset.i); });
   $('c-back').addEventListener('click', () => { $('compare').hidden = true; $('viewer').querySelector('figure').hidden = false; });
   $('grid').addEventListener('click', (e) => { const b = e.target.closest('button[data-k]'); if (b) openViewer(+b.dataset.k); });
@@ -483,7 +478,6 @@
   });
   $('more').addEventListener('click', () => { view.shown += PAGE; renderGrid(); });
   $('p-close').addEventListener('click', closePanel);
-  $('layer').addEventListener('change', (e) => setLayer(e.target.checked));
 
   /* ---------- walk: the city stop by stop, the map following ---------- */
   // A stop is a spot with one or more photos (within 40 m). "Next" goes to the nearest spot not seen yet; the arrows
@@ -535,7 +529,6 @@
     walk = { slug, city: c.name, stops, at: -1, k: 0, seen: new Set(), trail: [], back: [], auto: false, timer: 0 };
     $('panel').hidden = true;
     $('viewer').hidden = true;
-    $('intro').hidden = true;
     $('walk').hidden = false;
     document.body.classList.add('walking');
     const j = pick == null ? 0 : stops[at].items.findIndex((x) => x.i === pick);
@@ -727,185 +720,7 @@
     const first = view.items.find((x) => 'lat' in x.p) || view.items[0];
     if (first) startWalk(first.slug, view.center || ('lat' in first.p ? first.p : null));
   });
-  // Once goes deep before it goes wide: the cities with enough photos on the map come first, as cards to walk;
-  // the rest are listed below until their archives are added
-  const DEEP = 60;
-  // countries whose archives reach every town and village: one card each, the towns inside
-  const COUNTRIES = {
-    TR: { tr: 'Türkiye', en: 'Türkiye', lat: 39.2, lon: 35.2, zoom: 5.4, note: 'noteTR' },
-    NL: { tr: 'Hollanda', en: 'The Netherlands', lat: 52.25, lon: 5.4, zoom: 7, note: 'countryNote' },
-  };
-  // a country's towns: those gathered for it, and its big cities too
-  const townsOf = (cc) => {
-    // a big city can also have been gathered as a town (İzmir twice): keep the one with more photos
-    const best = new Map();
-    cities.filter((c) => c.cc === cc && (c.group === cc || c.nl || !c.group)).forEach((c) => {
-      const k = fold(c.name);
-      if (!best.has(k) || best.get(k).n < c.n) best.set(k, c);
-    });
-    return [...best.values()];
-  };
-  function renderHome() {
-    const big = cities.filter((c) => !c.nl && !c.group);
-    const deep = big.filter((c) => c.pins >= DEEP).sort((a, b) => (b.slug === 'istanbul') - (a.slug === 'istanbul') || b.pins - a.pins);
-    const rest = big.filter((c) => c.pins < DEEP).sort((a, b) => a.name.localeCompare(b.name, lang));
-    const countries = Object.keys(COUNTRIES).map((cc) => ({ cc, towns: townsOf(cc) })).filter((x) => x.towns.length);
-    $('home-cards').innerHTML = (countries.length ? `<small class="h-label">${esc(t('everyTown'))}</small>` + countries.map(({ cc, towns }) => {
-      const hero = towns.slice().sort((a, b) => b.n - a.n).find((c) => c.hero);
-      return `<button class="city-card wide" data-country="${cc}">${hero ? `<img loading="lazy" src="${esc(thumb(hero.hero, 500))}" alt="" />` : '<span class="ph"></span>'}
-        <span class="cc-text"><b>${esc(COUNTRIES[cc][lang] || COUNTRIES[cc].en)}</b><small>${esc(t('countryN', fmtN(towns.length), fmtN(towns.reduce((s, c) => s + c.n, 0))))}</small></span></button>`;
-    }).join('') : '') + `<small class="h-label">${esc(t('deep'))}</small>` + deep.map((c) => `<button class="city-card" data-city="${esc(c.slug)}">
-      ${c.hero ? `<img loading="lazy" src="${esc(thumb(c.hero, 500))}" alt="" />` : '<span class="ph"></span>'}
-      <span class="cc-text"><b>${esc(c.name)}</b><small>${esc(t('pinnedN', fmtN(c.pins)))} · ${esc(c.from)}–${esc(c.to)}</small></span></button>`).join('');
-    $('home-more').innerHTML = `<small class="h-label">${esc(t('fewer'))}</small><p>` + rest.map((c) => `<button data-city="${esc(c.slug)}">${esc(c.name)}</button>`).join(' · ') + '</p>';
-  }
-  // a country's panel: its towns and villages, the most photographed first, and a filter box
-  async function openCountry(cc) {
-    const towns = townsOf(cc).sort((a, b) => b.n - a.n);
-    const co = COUNTRIES[cc];
-    await fly(co.lat, co.lon, co.zoom);
-    view = null;
-    $('intro').hidden = true;
-    $('p-kicker').textContent = t('everyTown');
-    $('p-title').textContent = co[lang] || co.en;
-    $('p-sub').textContent = t('countryN', fmtN(towns.length), fmtN(towns.reduce((s, c) => s + c.n, 0)));
-    ['decades', 'areas', 'p-walk', 'more'].forEach((id) => { $(id).hidden = true; });
-    $('p-note').hidden = false;
-    $('p-note').textContent = t(co.note);
-    const draw = (f) => {
-      const list = f ? towns.filter((c) => fold(c.name).includes(f)) : towns;
-      $('town-list').innerHTML = list.slice(0, 400).map((c) => `<button data-city="${esc(c.slug)}">${esc(c.name)} <small>${fmtN(c.n)}</small></button>`).join('');
-    };
-    $('grid').innerHTML = `<div class="towns"><input id="town-q" type="search" placeholder="${esc(t('townSearch'))}" autocomplete="off" /><div id="town-list"></div></div>`;
-    draw('');
-    $('town-q').addEventListener('input', (e) => draw(fold(e.target.value.trim())));
-    $('panel').hidden = false;
-    history.replaceState(null, '', `#k=${cc}`);
-    mdHit('country');
-  }
-  $('panel').addEventListener('click', async (e) => {
-    const b = e.target.closest('#town-list [data-city]');
-    if (!b) return;
-    const c = bySlug(b.dataset.city);
-    await fly(c.lat, c.lon, 15);
-    openCity(c.slug);
-  });
-  $('intro').addEventListener('click', async (e) => {
-    const k = e.target.closest('[data-country]');
-    if (k) { openCountry(k.dataset.country); return; }
-    const b = e.target.closest('[data-city]');
-    if (!b) return;
-    const c = bySlug(b.dataset.city);
-    const data = await cityData(c.slug);
-    const at = oldCenter(data, c);
-    await fly(at.lat, at.lon, 13);
-    openCity(c.slug);
-  });
   $('v-walk').addEventListener('click', () => { const x = filtered()[vk]; if (x && 'lat' in x.p) startWalk(x.slug, x.p, x.i); });
-
-  /* ---------- 3D: the paper map tilted, the buildings raised, the old photos standing where they were taken ---------- */
-  // Each spot with photos gets a sign on the street: an HTML marker resized every frame from how many pixels a
-  // metre measures at that spot, so near signs are large and far ones small, as if they stood there.
-  const SIGN_M = 22;          // a sign is this many metres wide: larger than life, so it reads from down the street
-  const SIGN_RADIUS_KM = 1;   // signs within this distance of the centre of the view
-  let in3d = false, navCtl = null;
-  const signs = new Map();    // key -> { marker, el, lat, lon, items }
-  function set3d(on) {
-    in3d = on;
-    $('d3').classList.toggle('on', on);
-    if (!map.getLayer('b3d')) {
-      // buildings at their mapped height (OpenStreetMap via OpenFreeMap), in the paper's colours
-      map.addLayer({ id: 'b3d', type: 'fill-extrusion', source: 'openmaptiles', 'source-layer': 'building', minzoom: 14,
-        paint: { 'fill-extrusion-color': '#e2d2b2', 'fill-extrusion-opacity': 0.88,
-          'fill-extrusion-height': ['coalesce', ['get', 'render_height'], 8], 'fill-extrusion-base': ['coalesce', ['get', 'render_min_height'], 0] } },
-      map.getLayer('walk') ? 'walk' : undefined);
-    }
-    map.setLayoutProperty('b3d', 'visibility', on ? 'visible' : 'none');
-    if (on) {
-      map.dragRotate.enable();
-      map.touchZoomRotate.enableRotation();
-      map.touchPitch.enable();
-      // the whole screen for walking: the drawer and the first card step aside (on a phone they cover half of it)
-      $('panel').hidden = true;
-      $('intro').hidden = true;
-      // a compass to turn and tilt with one finger or a mouse, for those who do not know the two-finger gestures
-      if (!navCtl) navCtl = new maplibregl.NavigationControl({ visualizePitch: true, showZoom: !mobile });
-      map.addControl(navCtl, 'bottom-right');
-      // tilt where the person is looking; the view is theirs, it never jumps elsewhere on its own
-      map.easeTo({ pitch: 64, duration: 900 });
-      map.once('moveend', refreshSigns);
-      setTimeout(refreshSigns, 1400);
-      toast(t(matchMedia('(pointer: coarse)').matches ? 'd3hintTouch' : 'd3hint'), 5000);
-      mdHit('3d');
-    } else {
-      map.dragRotate.disable();
-      map.touchZoomRotate.disableRotation();
-      if (navCtl) map.removeControl(navCtl);
-      map.easeTo({ pitch: 0, bearing: 0, duration: 900 });
-      signs.forEach((s) => s.marker.remove());
-      signs.clear();
-    }
-  }
-  async function refreshSigns() {
-    if (!in3d) return;
-    const c = map.getCenter();
-    if (map.getZoom() < 14.5) { signs.forEach((s) => s.marker.remove()); signs.clear(); return; }
-    // the nearest photographed spots, grouped by 40 m like the walk's stops
-    const near = pins.pins.map(([lat, lon, ci, pi]) => ({ lat, lon, slug: pins.cities[ci], i: pi, d: km(c.lat, c.lng, lat, lon) }))
-      .filter((x) => x.d <= SIGN_RADIUS_KM).sort((a, b) => a.d - b.d).slice(0, 220);
-    const groups = new Map();
-    for (const x of near) {
-      const key = `${Math.round(x.lat * 2500)},${Math.round(x.lon * 1900)}`;   // about 40 m, like a walk's stop
-      if (!groups.has(key)) groups.set(key, []);
-      groups.get(key).push(x);
-    }
-    const keep = new Set([...groups.keys()].slice(0, 70));
-    signs.forEach((s, k) => { if (!keep.has(k)) { s.marker.remove(); signs.delete(k); } });
-    for (const k of keep) {
-      if (signs.has(k)) continue;
-      const g = groups.get(k);
-      const items = await Promise.all(g.map(async (x) => ({ slug: x.slug, i: x.i, p: (await cityData(x.slug))[x.i] })));
-      if (!in3d) return;
-      items.sort((a, b) => yearOf(a.p) - yearOf(b.p));
-      const p = items[0].p;
-      const el = document.createElement('button');
-      el.className = 'sign';
-      el.innerHTML = `<b class="card"><img src="${esc(thumb(p.th, 330))}" alt="${esc(p.name)}" /><span>${esc(p.y || p.dec)}${items.length > 1 ? ` · ${items.length}` : ''}</span></b><i></i>`;
-      const marker = new maplibregl.Marker({ element: el, anchor: 'bottom', pitchAlignment: 'viewport', rotationAlignment: 'viewport' })
-        .setLngLat([g[0].lon, g[0].lat]).addTo(map);
-      // the sign lets touches through (so dragging over it still moves the map); taps are matched in the map's click
-      signs.set(k, { marker, el, lat: g[0].lat, lon: g[0].lon, items });
-    }
-    sizeSigns();
-  }
-  function sizeSigns() {
-    if (!in3d || !signs.size) return;
-    // pixels for SIGN_M metres at each sign, measured across the line of sight
-    const b = (map.getBearing() + 90) * Math.PI / 180;
-    signs.forEach((s) => {
-      const half = SIGN_M / 2;
-      const dLat = (half * Math.cos(b)) / 111320, dLon = (half * Math.sin(b)) / (111320 * Math.cos(s.lat * Math.PI / 180));
-      const a = map.project([s.lon - dLon, s.lat - dLat]), c = map.project([s.lon + dLon, s.lat + dLat]);
-      const w = Math.hypot(c.x - a.x, c.y - a.y);
-      // off screen or behind the camera, a sign is hidden rather than drawn somewhere odd
-      const at = map.project([s.lon, s.lat]);
-      const onScreen = at.x > -w && at.x < innerWidth + w && at.y > 0 && at.y < innerHeight + w;
-      const show = onScreen && w >= 18 && w <= innerWidth * 1.1;
-      s.el.style.display = show ? '' : 'none';
-      if (!show) return;
-      s.el.style.width = `${Math.round(w)}px`;
-      s.el.style.setProperty('--post', `${Math.round(w * 0.3)}px`);   // the post, a third of the sign's width
-      s.el.style.zIndex = String(Math.round(w));   // nearer signs in front of farther ones
-      s.el.classList.toggle('small', w < 70);
-    });
-  }
-  // a tap on a sign opens that spot's photos, large; the camera stays where it is
-  function openSign(s) {
-    openAround(s.lat, s.lon).then(() => { if (view && view.items.length) openViewer(0); });
-  }
-  map.on('move', () => { if (in3d) requestAnimationFrame(sizeSigns); });
-  map.on('moveend', () => { if (in3d) refreshSigns(); });
-  $('d3').addEventListener('click', () => set3d(!in3d));
 
   /* ---------- small things ---------- */
   function toast(msg, ms = 3500, action) {
@@ -922,8 +737,6 @@
     $('q').placeholder = t('search');
     $('q').setAttribute('aria-label', t('search'));
     document.querySelectorAll('[data-lang]').forEach((b) => b.classList.toggle('on', b.dataset.lang === lang));
-    if (cities.length) renderHome();
-    if (cities.length) $('count').textContent = t('count', fmtN(cities.reduce((s, c) => s + c.n, 0)), fmtN(cities.length), fmtN(pins.pins.length));
   }
   document.querySelectorAll('[data-lang]').forEach((b) => b.addEventListener('click', () => {
     lang = b.dataset.lang; store.set('once-lang', lang); applyLang();
@@ -940,10 +753,8 @@
     const c = h.match(/^c=([a-z0-9-]+)$/);
     const at = h.match(/^at=(-?[\d.]+),(-?[\d.]+)$/);
     const w = h.match(/^w=([a-z0-9-]+)@(-?[\d.]+),(-?[\d.]+)$/);
-    const k = h.match(/^k=([A-Z]{2})$/);
-    if (k && COUNTRIES[k[1]]) { await openCountry(k[1]); return; }
     if (w && bySlug(w[1])) { await startWalk(w[1], { lat: +w[2], lon: +w[3] }); return; }
-    if (c && bySlug(c[1])) { const x = bySlug(c[1]); await fly(x.lat, x.lon, 12); await openCity(x.slug); }
+    if (c && bySlug(c[1])) { const x = bySlug(c[1]), at = oldCenter(await cityData(x.slug), x); await fly(at.lat, at.lon, 13); await openCity(x.slug); }
     else if (at) { await fly(+at[1], +at[2], 15); await openAround(+at[1], +at[2]); }
   }
 
