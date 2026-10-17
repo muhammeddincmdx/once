@@ -93,7 +93,7 @@
     bounds: [[25.6, 35.8], [44.9, 42.2]],   // all of Türkiye on any screen, a phone held upright too
     fitBoundsOptions: { padding: { top: mobile ? 130 : 70, bottom: 20, left: 10, right: 10 } },
     minZoom: 3.4,
-    maxZoom: 18,
+    maxZoom: 16,
     maxBounds: [[10, 6], [60, 64]],   // tall enough that a phone held upright can still see the whole country
     maxPitch: 0,
     attributionControl: false,

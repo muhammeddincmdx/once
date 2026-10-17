@@ -1,4 +1,4 @@
-"""The map: satellite from afar, a sharp street map up close, one fading into the other.
+"""The map: satellite at every zoom, with the streets drawn faintly over it up close.
 
 Far out it is Sentinel-2 cloudless 2016 by EOX (CC BY 4.0, free, no key), about 10 m a pixel: lovely for a country,
 soft for a street. Free imagery sharper than that does not exist under a licence an ad-funded site can use, so
@@ -20,9 +20,9 @@ FADE_FROM, FADE_TO = 11.5, 13.8
 # vector layers that fade in close up, and their colours
 FILL = [(r"^water$", "#16252e"), (r"^park$|^landcover_(wood|grass)$", "#232619"), (r"^landuse_residential$", "#26211a"),
         (r"^building$", "#4b4034")]
-LINE = [(r"^waterway_(river|other)$", "#1d3340"), (r"(road|bridge)_motorway(_link)?$", "#9c8158"),
-        (r"(road|bridge)_trunk_primary$", "#8a765a"), (r"(road|bridge)_secondary_tertiary$", "#6e6250"),
-        (r"(road|bridge)_(minor|street|link|service_track)$", "#4d453a"), (r"(road|bridge)_path_pedestrian$", "#433c32")]
+LINE = [(r"(road|bridge)_motorway(_link)?$", "#f0d9a8"),
+        (r"(road|bridge)_trunk_primary$", "#eed8b0"), (r"(road|bridge)_secondary_tertiary$", "#e8d6b8"),
+        (r"(road|bridge)_(minor|street|link|service_track)$", "#e2d4bf"), (r"(road|bridge)_path_pedestrian$", "#d8ccb8")]
 # always there: borders and names, light on dark
 LABELS = re.compile(r"^(boundary_[23]|water_name_point_label|highway-name-(major|minor)|label_(village|town|city|city_capital|country_[123]))$")
 NAME = ["coalesce", ["get", "name:tr"], ["get", "name:latin"], ["get", "name"]]
@@ -41,7 +41,7 @@ def main() -> None:
     layers = [
         {"id": "background", "type": "background", "paint": {"background-color": "#1f1b16"}},
         {"id": "sat", "type": "raster", "source": "sat",
-         "paint": {"raster-saturation": -0.08, "raster-contrast": 0.06, "raster-opacity": fade(1, 0.22)}},
+         "paint": {"raster-saturation": -0.08, "raster-contrast": 0.06}},   # the imagery stays, at every zoom
     ]
     labels = []
     for src in paper["layers"]:
@@ -60,15 +60,16 @@ def main() -> None:
                     paint["text-color"] = "#e9dcc3"
             labels.append(l)
             continue
-        if l["type"] == "fill" and (c := colour(FILL, lid)):
+        if l["type"] == "fill" and lid == "building":
+            # buildings drawn as faint outlines over the imagery, so the street plan reads without hiding the ground
             paint.pop("fill-pattern", None)
-            paint.update({"fill-color": c, "fill-opacity": fade(), "fill-outline-color": "#6a5a47" if lid == "building" else c})
+            paint.update({"fill-color": "rgba(255,240,215,0.05)", "fill-opacity": fade(), "fill-outline-color": "rgba(255,236,205,0.45)"})
             l.pop("maxzoom", None)   # Liberty hands buildings to a 3D layer past 14; here they stay flat all the way in
             layers.append(l)
         elif l["type"] == "line" and not lid.endswith("_casing") and not lid.startswith("tunnel") and (c := colour(LINE, lid)):
             paint["line-color"] = c
             # the main roads show faintly over the imagery from afar; everything else only fades in close up
-            paint["line-opacity"] = fade(0.35, 0.8) if re.search(r"motorway|trunk_primary", lid) else fade(0, 0.8)
+            paint["line-opacity"] = fade(0.35, 0.6) if re.search(r"motorway|trunk_primary", lid) else fade(0, 0.5)
             if "path" not in lid:
                 paint.pop("line-dasharray", None)
             layers.append(l)
