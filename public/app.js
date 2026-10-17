@@ -26,7 +26,7 @@
       deep: 'Cities to walk', fewer: 'Fewer photos so far', areas: 'Quarters', compare: 'Compare with today', compareOff: 'Back to the old photo', pinnedN: (n) => `${n} photos on the map`,
       walks: 'Walk a city', keysHint: '← → to walk · space for auto', walk: 'Walk the city', walkHere: 'Walk from here', auto: 'Auto walk', pause: 'Pause', nextStop: 'Next stop', prevStop: 'Back', walkOn: 'Walk on',
       stopN: (n, all) => `stop ${n} of ${all}`, walkDone: 'You have seen every spot of this city.', noWalk: 'Too few photos with a known spot here to walk.',
-      hint: 'Tap a gold dot to see the old photographs of that place.', panos: 'From above',
+      hint: 'Tap a gold dot to see the old photographs of that place.', panos: 'From above', unknownBy: 'unknown',
       today: 'Today', todayHere: 'Today here', satView: 'Satellite', mapView: 'Map', back: 'Back to the photo', then: 'Then', now: 'Now', lookingToday: 'Looking for recent photos of this place…', noToday: 'No recent photos of this spot on Wikimedia Commons yet.',
     },
     tr: {
@@ -48,7 +48,7 @@
       deep: 'Gezilecek şehirler', fewer: 'Henüz az fotoğraflı', areas: 'Semtler', compare: 'Bugünle karşılaştır', compareOff: 'Eski fotoğrafa dön', pinnedN: (n) => `${n} fotoğraf haritada`,
       walks: 'Bir şehri gez', keysHint: '← → ile yürü · boşluk: otomatik', walk: 'Şehri gez', walkHere: 'Buradan gez', auto: 'Otomatik gez', pause: 'Durdur', nextStop: 'Sonraki durak', prevStop: 'Geri', walkOn: 'Buradan yürü',
       stopN: (n, all) => `${all} noktadan ${n}.`, walkDone: 'Bu şehrin bütün noktalarını gezdin.', noWalk: 'Burada gezilecek kadar yeri belli fotoğraf yok.',
-      hint: 'Altın noktalara dokun: oranın eski fotoğrafları açılır.', panos: 'Tepeden',
+      hint: 'Altın noktalara dokun: oranın eski fotoğrafları açılır.', panos: 'Tepeden', unknownBy: 'bilinmiyor',
       today: 'Bugün', todayHere: 'Burası bugün', satView: 'Uydu', mapView: 'Harita', back: 'Fotoğrafa dön', then: 'O zaman', now: 'Şimdi', lookingToday: 'Buranın yeni fotoğrafları aranıyor…', noToday: "Wikimedia Commons'ta bu noktanın yeni fotoğrafı henüz yok.",
     },
   };
@@ -71,7 +71,7 @@
   }
 
   /* ---------- data ---------- */
-  const DATA_V = 'd2';   // bump when the data changes, so browsers and the CDN fetch it fresh
+  const DATA_V = 'd4';   // bump when the data changes, so browsers and the CDN fetch it fresh
   let cities = [];
   let pins = { cities: [], pins: [] };
   let places = null;
@@ -124,6 +124,27 @@
       paint: { 'icon-opacity': ['interpolate', ['linear'], ['zoom'], 12.5, 0, 13.5, 0.95] } });
     map.addLayer({ id: 'pin', type: 'circle', source: 'pins', filter: ['!', ['has', 'point_count']], minzoom: 9,
       paint: { 'circle-color': '#e8b25a', 'circle-radius': 6.5, 'circle-stroke-color': '#1b1713', 'circle-stroke-width': 2 } });
+    // places through time: a spot with an old photo is gold, one with only recent photos is pale
+    map.addSource('spots', { type: 'geojson', data: EMPTY, cluster: true, clusterRadius: 26, clusterMaxZoom: 14 });
+    map.addLayer({ id: 'spot-cluster', type: 'circle', source: 'spots', filter: ['has', 'point_count'], minzoom: 9,
+      paint: { 'circle-color': 'rgba(27,23,19,0.82)', 'circle-stroke-color': '#efe3cc', 'circle-stroke-width': 1.5,
+        'circle-radius': ['step', ['get', 'point_count'], 9, 10, 12, 50, 16] } });
+    map.addLayer({ id: 'spot-n', type: 'symbol', source: 'spots', filter: ['has', 'point_count'], minzoom: 9,
+      layout: { 'text-field': ['get', 'point_count_abbreviated'], 'text-font': ['Noto Sans Bold'], 'text-size': 10, 'text-allow-overlap': true },
+      paint: { 'text-color': '#efe3cc' } });
+    map.addLayer({ id: 'spot', type: 'circle', source: 'spots', filter: ['!', ['has', 'point_count']], minzoom: 9,
+      paint: { 'circle-color': ['case', ['<', ['get', 'o'], 1960], '#e8b25a', '#efe3cc'],
+        'circle-radius': ['interpolate', ['linear'], ['get', 'n'], 1, 4.5, 12, 7, 40, 9],
+        'circle-stroke-color': '#1b1713', 'circle-stroke-width': 1.6 } });
+    // landmarks: every photo that shows them, from any angle and any year; named on the map
+    map.addSource('lms', { type: 'geojson', data: EMPTY });
+    map.addLayer({ id: 'lm', type: 'circle', source: 'lms', minzoom: 10,
+      paint: { 'circle-color': '#e8b25a', 'circle-radius': ['interpolate', ['linear'], ['get', 'n'], 4, 6, 60, 9, 200, 12],
+        'circle-stroke-color': '#fff6e4', 'circle-stroke-width': 2.2 } });
+    map.addLayer({ id: 'lm-name', type: 'symbol', source: 'lms', minzoom: 12.5,
+      layout: { 'text-field': ['get', 'name'], 'text-font': ['Noto Sans Bold'], 'text-size': 12, 'text-offset': [0, 1.25], 'text-anchor': 'top',
+        'text-max-width': 9, 'symbol-sort-key': ['-', 0, ['get', 'n']] },
+      paint: { 'text-color': '#fff6e4', 'text-halo-color': 'rgba(10,8,6,0.9)', 'text-halo-width': 1.6 } });
     map.addLayer({ id: 'focus', type: 'circle', source: 'focus',
       paint: { 'circle-color': 'rgba(0,0,0,0)', 'circle-radius': 15, 'circle-stroke-color': '#f5eee2', 'circle-stroke-width': 3 } });
     styleReady = true;
@@ -149,7 +170,7 @@
   map.touchZoomRotate.disableRotation();
   map.dragRotate.disable();
 
-  const LAYERS = ['city-dots', 'clusters', 'pin'];
+  const LAYERS = ['city-dots', 'clusters', 'pin', 'spot-cluster', 'spot', 'lm'];
   function focusAt(lat, lon) {
     const src = map.getSource('focus');
     if (src) src.setData(lat == null ? { type: 'FeatureCollection', features: [] } : { type: 'Feature', geometry: { type: 'Point', coordinates: [lon, lat] } });
@@ -160,9 +181,14 @@
       fetch(`/data/live/cities.json?${DATA_V}`).then((r) => r.json()).catch(() => []),
       fetch(`/data/live/pins.json?${DATA_V}`).then((r) => r.json()).catch(() => ({ cities: [], pins: [] })),
     ]);
+    await loadTimelines();
     const put = () => {
+      map.getSource('lms').setData({ type: 'FeatureCollection', features: [...tlPlaces.entries()].flatMap(([city, list]) => list.map((x) =>
+        ({ type: 'Feature', properties: { c: city, id: x.id, n: x.n, name: x[lang] || x.tr }, geometry: { type: 'Point', coordinates: [x.lon, x.lat] } }))) });
+      map.getSource('spots').setData({ type: 'FeatureCollection', features: [...tlCells.entries()].flatMap(([city, cells]) => cells.map(([id, lat, lon, n, o, , tile]) =>
+        ({ type: 'Feature', properties: { c: city, id, t: tile, n, o }, geometry: { type: 'Point', coordinates: [lon, lat] } }))) });
       map.getSource('cities').setData({ type: 'FeatureCollection', features: cities.map((c) => ({ type: 'Feature', properties: { slug: c.slug, n: c.n }, geometry: { type: 'Point', coordinates: [c.lon, c.lat] } })) });
-      map.getSource('pins').setData({ type: 'FeatureCollection', features: pins.pins.map(([lat, lon, ci, pi, d]) => ({ type: 'Feature', properties: { c: pins.cities[ci], i: pi, d: d ?? -1 }, geometry: { type: 'Point', coordinates: [lon, lat] } })) });
+      map.getSource('pins').setData({ type: 'FeatureCollection', features: pins.pins.filter(([, , ci]) => !tlCells.has(pins.cities[ci])).map(([lat, lon, ci, pi, d]) => ({ type: 'Feature', properties: { c: pins.cities[ci], i: pi, d: d ?? -1 }, geometry: { type: 'Point', coordinates: [lon, lat] } })) });
     };
     if (styleReady) put(); else pending = put;
     if (!location.hash) toast(t('hint'), 6000);
@@ -173,6 +199,8 @@
   let view = null;   // { items: [{slug, i, p}], dec: 'all', shown }
   function openPanel({ kicker, title, sub, items, note, center }) {
     view = { items, dec: 'all', shown: PAGE, center, today: null };
+    closeTl();
+    $('grid').hidden = false;
     $('p-kicker').textContent = kicker || '';
     $('p-title').textContent = title;
     $('p-sub').textContent = sub || t('photos', items.filter((x) => !x.p.pano).length);
@@ -209,7 +237,7 @@
   }
   // Commons serves any width from the same path; ask for a small one in the grid
   const thumb = (url, w) => url.replace(/\/(\d+)px-([^/]+)$/, `/${w}px-$2`);   // w must be a width Commons serves (330, 500, 960…)
-  function closePanel() { $('panel').hidden = true; focusAt(null); view = null; history.replaceState(null, '', location.pathname); }
+  function closePanel() { closeTl(); $('panel').hidden = true; focusAt(null); view = null; history.replaceState(null, '', location.pathname); }
 
   // where a city's old photos are: the middle of its pinned photos (the old town), else the city's own point
   function oldCenter(data, c) {
@@ -309,9 +337,19 @@
     const cluster = hits.find((f) => f.layer.id === 'clusters');
     const pin = hits.find((f) => f.layer.id === 'pin');
     const dot = hits.find((f) => f.layer.id === 'city-dots');
+    const spot = hits.find((f) => f.layer.id === 'spot'), group = hits.find((f) => f.layer.id === 'spot-cluster');
+    const lm = hits.find((f) => f.layer.id === 'lm');
+    if (lm) { await openLandmark(lm.properties.c, lm.properties.id); return; }
+    if (spot) { await openSpot(spot.properties.c, spot.properties.t, spot.properties.id); return; }
+    if (group) { map.easeTo({ center: group.geometry.coordinates, zoom: Math.min(map.getZoom() + 2.2, 16), duration: 700 }); return; }
     if (pin || cluster) {
       const [lon, lat] = (pin || cluster).geometry.coordinates;
       await openAround(lat, lon);
+      return;
+    }
+    if (dot && tlCells.has(dot.properties.slug)) {   // a timeline city: go in, its spots show the way
+      const c = bySlug(dot.properties.slug), at = oldCenter(await cityData(c.slug), c);
+      await fly(at.lat, at.lon, 14);
       return;
     }
     if (dot) {
@@ -323,7 +361,98 @@
     // a tap on bare ground does nothing: only the gold dots open photos
   });
   map.on('mouseenter', 'pin', () => { map.getCanvas().style.cursor = 'zoom-in'; });
+  map.on('mouseenter', 'spot', () => { map.getCanvas().style.cursor = 'pointer'; });
+  map.on('mouseenter', 'lm', () => { map.getCanvas().style.cursor = 'pointer'; });
+  map.on('mouseleave', 'lm', () => { map.getCanvas().style.cursor = ''; });
+  map.on('mouseleave', 'spot', () => { map.getCanvas().style.cursor = ''; });
   map.on('mouseleave', 'pin', () => { map.getCanvas().style.cursor = ''; });
+
+  /* ---------- a spot through time: one view at a time, its photos from the oldest to today on a line of years ---------- */
+  const TL_CITIES = ['istanbul'];
+  const TL_FROM = 1850, TL_TO = new Date().getFullYear();
+  const tlCells = new Map(), tlTiles = new Map(), tlPlaces = new Map();
+  let tl = null;   // { city, tile, spot, v, k }
+  async function loadTimelines() {
+    await Promise.all(TL_CITIES.map((c) => fetch(`/data/t/${c}/cells.json?${DATA_V}`).then((r) => (r.ok ? r.json() : null))
+      .then((cells) => { if (cells) tlCells.set(c, cells); }).catch(() => {})
+      .then(() => fetch(`/data/t/${c}/places.json?${DATA_V}`)).then((r) => (r && r.ok ? r.json() : null))
+      .then((list) => { if (list) tlPlaces.set(c, list); }).catch(() => {})));
+  }
+  // a camera's file name says nothing ("IMG_2041", "DSC01234", "20150812_101112"): name the spot after the nearest known place
+  const CAMERA_NAME = /^(img|dsc|dscn|dscf|p[0-9]{3,}|pict|photo|foto|gopr|dji|[0-9]{6,})[ _-]?[0-9]/i;
+  async function spotName(s, city) {
+    const named = s.views.flat().map((x) => pretty(x.name)).find((n) => n && !CAMERA_NAME.test(n) && n.length < 70);
+    if (s.name) return s.name[lang] || s.name.tr;   // the landmark its photos are filed under
+    const lm = (tlPlaces.get(city) || []).map((x) => ({ x, d: km(s.lat, s.lon, x.lat, x.lon) })).filter((x) => x.d < 0.05).sort((a, b) => a.d - b.d)[0];
+    if (lm) return lm.x[lang] || lm.x.tr;
+    await loadPlaces();
+    const near = (places || []).map((p) => ({ p, d: km(s.lat, s.lon, p.lat, p.lon) })).filter((x) => x.d < 0.25).sort((a, b) => a.d - b.d)[0];
+    return near ? near.p.n : named || (bySlug(city) || {}).name || '';
+  }
+  async function openSpot(city, tile, id) {
+    const key = `${city}/${tile}`;
+    if (!tlTiles.has(key)) tlTiles.set(key, fetch(`/data/t/${city}/${tile}.json?${DATA_V}`).then((r) => r.json()).catch(() => []));
+    const spot = (await tlTiles.get(key)).find((x) => x.id === id);
+    if (!spot) return;
+    tl = { city, tile, spot, v: 0, k: 0 };
+    view = null;
+    const all = spot.views.flat(), ys = all.map((x) => x.y);
+    $('p-kicker').textContent = (bySlug(city) || {}).name || '';
+    $('p-title').textContent = await spotName(spot, city);
+    $('p-sub').textContent = `${t('photos', all.length)} · ${Math.min(...ys)}–${Math.max(...ys)}`;
+    ['decades', 'areas', 'grid', 'more', 'p-walk', 'p-note'].forEach((x) => { $(x).hidden = true; });
+    $('tl').hidden = false;
+    $('panel').hidden = false;
+    $('panel').classList.add('timeline');
+    renderTl();
+    focusAt(spot.lat, spot.lon);
+    history.replaceState(null, '', `#s=${city}/${tile}/${id}`);
+    mdHit('spot');
+  }
+  function renderTl() {
+    const list = tl.spot.views[tl.v], p = list[tl.k];
+    const img = $('tl-img');
+    img.classList.add('fade');
+    img.onload = () => img.classList.remove('fade');
+    img.src = p.th;
+    img.alt = pretty(p.name);
+    $('tl-year').textContent = p.y;
+    $('tl-credit').innerHTML = credit(p);
+    const at = (y) => ((Math.max(TL_FROM, y) - TL_FROM) / (TL_TO - TL_FROM)) * 100;
+    $('tl-track').innerHTML = [1850, 1900, 1950, 2000].map((y) => `<span class="tl-tick" style="left:${at(y)}%">${y}</span>`).join('') +
+      list.map((x, k) => `<button class="tl-dot${k === tl.k ? ' on' : ''}${x.y < 1960 ? ' old' : ''}" data-k="${k}" style="left:${at(x.y)}%" aria-label="${x.y}"></button>`).join('');
+    $('tl-prev').disabled = tl.k === 0;
+    $('tl-next').disabled = tl.k === list.length - 1;
+    const vs = tl.spot.views;
+    $('tl-views').innerHTML = vs.length > 1 ? vs.slice(0, 8).map((v, i) => {
+      const a = Math.min(...v.map((x) => x.y)), b = Math.max(...v.map((x) => x.y));
+      return `<button data-v="${i}"${i === tl.v ? ' class="on"' : ''}><img src="${esc(thumb(v[0].th, 120))}" alt="" loading="lazy" /><small>${a === b ? a : `${a}–${b}`}</small></button>`;
+    }).join('') : '';
+    $('tl-views').hidden = vs.length < 2;
+    new Image().src = (list[tl.k + 1] || {}).th || '';   // the next photo, ahead of time
+  }
+  function tlGo(k) {
+    const list = tl.spot.views[tl.v];
+    tl.k = Math.max(0, Math.min(list.length - 1, k));
+    renderTl();
+  }
+  $('tl-track').addEventListener('click', (e) => { const b = e.target.closest('[data-k]'); if (b) tlGo(+b.dataset.k); });
+  $('tl-prev').addEventListener('click', () => tlGo(tl.k - 1));
+  $('tl-next').addEventListener('click', () => tlGo(tl.k + 1));
+  $('tl-views').addEventListener('click', (e) => { const b = e.target.closest('[data-v]'); if (b) { tl.v = +b.dataset.v; tl.k = 0; renderTl(); } });
+  $('tl-img').addEventListener('click', () => { if (tl) tlGo(tl.k + 1 < tl.spot.views[tl.v].length ? tl.k + 1 : 0); });
+  async function openLandmark(city, id) {
+    const x = (tlPlaces.get(city) || []).find((l) => l.id === id);
+    if (!x) return;
+    const photos = await fetch(`/data/t/${city}/p/${id}.json?${DATA_V}`).then((r) => r.json()).catch(() => []);
+    const items = photos.map((p, i) => ({ slug: city, i, lm: true, p: { ...p, dec: `${Math.floor(p.y / 10) * 10}s` } }));
+    openPanel({ kicker: (bySlug(city) || {}).name || '', title: x[lang] || x.tr, items, sub: `${t('photos', items.length)} · ${x.from}–${x.to}` });
+    $('p-walk').hidden = true;
+    focusAt(x.lat, x.lon);
+    history.replaceState(null, '', `#l=${city}/${id}`);
+    mdHit('landmark');
+  }
+  function closeTl() { tl = null; $('tl').hidden = true; $('panel').classList.remove('timeline'); }
 
   /* ---------- search ---------- */
   let sel = -1, results = [];
@@ -332,8 +461,10 @@
     if (f.length < 2) { $('hits').hidden = true; results = []; return; }
     await loadPlaces();
     const cityHits = cities.filter((c) => fold(c.name).includes(f)).map((c) => ({ kind: 'city', name: c.name, sub: t('photos', c.n), c, score: fold(c.name).startsWith(f) ? 0 : 1 }));
-    const placeHits = (places || []).filter((p) => fold(p.n).includes(f)).map((p) => ({ kind: 'place', name: p.n, sub: (bySlug(p.c) || {}).name || '', p, score: fold(p.n).startsWith(f) ? 2 : 3 }));
-    results = [...cityHits, ...placeHits].sort((a, b) => a.score - b.score).slice(0, 8);
+    const placeHits = (places || []).filter((p) => !tlCells.has(p.c) && fold(p.n).includes(f))   // a timeline city answers with its landmarks.map((p) => ({ kind: 'place', name: p.n, sub: (bySlug(p.c) || {}).name || '', p, score: fold(p.n).startsWith(f) ? 2 : 3 }));
+    const lmHits = [...tlPlaces.entries()].flatMap(([c, list]) => list.filter((x) => fold(x.tr).includes(f) || fold(x.en).includes(f))
+      .map((x) => ({ kind: 'lm', name: x[lang] || x.tr, sub: `${(bySlug(c) || {}).name || ''} · ${t('photos', x.n)}`, c, x, score: fold(x[lang] || x.tr).startsWith(f) ? -1 : 0.5 })));
+    results = [...lmHits, ...cityHits, ...placeHits].sort((a, b) => a.score - b.score).slice(0, 8);
     sel = -1;
     $('hits').innerHTML = results.map((r, k) => `<li role="option" data-k="${k}"><span>${esc(r.name)}</span><small>${esc(r.sub)}</small></li>`).join('');
     $('hits').hidden = !results.length;
@@ -342,6 +473,7 @@
     $('hits').hidden = true;
     $('q').blur();
     if (!r) return;
+    if (r.kind === 'lm') { await fly(r.x.lat, r.x.lon, 15); await openLandmark(r.c, r.x.id); return; }
     if (r.kind === 'city') { const at = oldCenter(await cityData(r.c.slug), r.c); await fly(at.lat, at.lon, 13); await openCity(r.c.slug); return; }
     await fly(r.p.lat, r.p.lon, 15);
     const data = await cityData(r.p.c);
@@ -389,13 +521,15 @@
     $('v-credit').innerHTML = credit(p);
     $('v-map').hidden = !('lat' in p);
     $('v-today').hidden = !('lat' in p) || p.dec === 'today';
-    $('v-walk').hidden = !('lat' in p) || p.dec === 'today';
+    $('v-walk').hidden = !('lat' in p) || p.dec === 'today' || x.lm;
     $('compare').hidden = true;
     $('viewer').querySelector('figure').hidden = false;
     $('viewer').hidden = false;
     mdHit('photo');
   }
-  const credit = (p) => `${esc(t('by'))}: ${esc(p.by)} · ${esc(p.lic)} · <a href="${esc(p.src)}" target="_blank" rel="noopener">${esc(t('on'))}</a>`;
+  // some archives put a web address where the photographer's name goes: that is no name
+  const byline = (by) => (!by || /https?:|www\.|\.(gov|org|com)\b/i.test(by) ? t('unknownBy') : by);
+  const credit = (p) => `${esc(t('by'))}: ${esc(byline(p.by))} · ${esc(p.lic)} · <a href="${esc(p.src)}" target="_blank" rel="noopener">${esc(t('on'))}</a>`;
 
   /* ---------- today: recent, freely licensed photos of the same spot from Wikimedia Commons ---------- */
   const FREE = /^(public domain|pd\b|cc0|cc[- ]by(-sa)?([- ][\d.]+)?)/i;
@@ -479,6 +613,12 @@
       if (e.key === ' ') { e.preventDefault(); setAuto(!walk.auto); }
       return;
     }
+    if (tl && $('viewer').hidden) {
+      if (e.key === 'ArrowRight') tlGo(tl.k + 1);
+      if (e.key === 'ArrowLeft') tlGo(tl.k - 1);
+      if (e.key === 'Escape') closePanel();
+      return;
+    }
     if ($('viewer').hidden) { if (e.key === 'Escape' && !$('panel').hidden) closePanel(); return; }
     if (e.key === 'Escape') $('viewer').hidden = true;
     if (e.key === 'ArrowLeft') openViewer(vk - 1);
@@ -525,7 +665,8 @@
     .replace(/\s{2,}/g, ' ').trim() || String(n || '');
   // survey titles like "Aanzicht" (view) or "Exterieur" say nothing: show the street, else the town
   const GENERIC = /^(aanzicht|exterieur|overzicht|zicht|gezicht|voorgevel|achtergevel|zijgevel|straatbeeld|panorama|view|vue|ansicht)\b/i;
-  const caption = (x) => x.p.place || (GENERIC.test(pretty(x.p.name)) ? ((bySlug(x.slug) || {}).name || pretty(x.p.name)) : pretty(x.p.name));
+  const caption = (x) => x.p.place || (CAMERA_NAME.test(pretty(x.p.name)) ? ''   // "IMG_2041" says nothing: the year alone
+    : GENERIC.test(pretty(x.p.name)) ? ((bySlug(x.slug) || {}).name || pretty(x.p.name)) : pretty(x.p.name));
   function stopsOf(slug, data) {
     const stops = [];
     data.forEach((p, i) => {
@@ -777,6 +918,16 @@
     const c = h.match(/^c=([a-z0-9-]+)$/);
     const at = h.match(/^at=(-?[\d.]+),(-?[\d.]+)$/);
     const w = h.match(/^w=([a-z0-9-]+)@(-?[\d.]+),(-?[\d.]+)$/);
+    const sp = h.match(/^s=([a-z0-9-]+)[/]([0-9_]+)[/](-?[0-9]+_-?[0-9]+)$/);
+    const lmk = h.match(/^l=([a-z0-9-]+)[/](Q[0-9]+)$/);
+    if (lmk && tlPlaces.has(lmk[1])) {
+      const x = tlPlaces.get(lmk[1]).find((l) => l.id === lmk[2]);
+      if (x) { await fly(x.lat, x.lon, 15); await openLandmark(lmk[1], x.id); return; }
+    }
+    if (sp && tlCells.has(sp[1])) {
+      const cell = tlCells.get(sp[1]).find((x) => x[0] === sp[3]);
+      if (cell) { await fly(cell[1], cell[2], 16); await openSpot(sp[1], sp[2], sp[3]); return; }
+    }
     if (w && bySlug(w[1])) { await startWalk(w[1], { lat: +w[2], lon: +w[3] }); return; }
     if (c && bySlug(c[1])) { const x = bySlug(c[1]), at = oldCenter(await cityData(x.slug), x); await fly(at.lat, at.lon, 13); await openCity(x.slug); }
     else if (at) { await fly(+at[1], +at[2], 15); await openAround(+at[1], +at[2]); }
