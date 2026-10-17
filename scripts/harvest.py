@@ -39,7 +39,8 @@ MAX_CITIES = 25            # per run (about an hour)
 MAX_FILES_PER_CITY = 600
 PER_DECADE = 70            # an even spread over the decades instead of the oldest 600
 MIN_FILES = 25             # a city needs at least this many usable photos to get a page
-FREE = re.compile(r"^(public domain|pd\b|cc0|cc[- ]by(-sa)?([- ][\d.]+)?)", re.I)
+# "No restrictions": Commons' tag for the Flickr Commons institutions' photos with no known copyright restrictions
+FREE = re.compile(r"^(public domain|pd\b|cc0|cc[- ]by(-sa)?([- ][\d.]+)?|no restrictions)", re.I)
 NOT_PHOTO = re.compile(r"\b(maps?|plans?|paintings?|drawings?|engravings?|etchings?|lithograph\w*|illustrations?|"
                        r"caricatures?|cartoons?|stamps?|coins?|banknotes?|medals?|documents?|newspapers?|posters?|"
                        r"manuscripts?|letters?|books?|covers?|logos?|coats? of arms|flags?|diagrams?|charts?|"

@@ -26,7 +26,7 @@
       deep: 'Cities to walk', fewer: 'Fewer photos so far', areas: 'Quarters', compare: 'Compare with today', compareOff: 'Back to the old photo', pinnedN: (n) => `${n} photos on the map`,
       walks: 'Walk a city', keysHint: '← → to walk · space for auto', walk: 'Walk the city', walkHere: 'Walk from here', auto: 'Auto walk', pause: 'Pause', nextStop: 'Next stop', prevStop: 'Back', walkOn: 'Walk on',
       stopN: (n, all) => `stop ${n} of ${all}`, walkDone: 'You have seen every spot of this city.', noWalk: 'Too few photos with a known spot here to walk.',
-      hint: 'Tap a gold dot to see the old photographs of that place.', panos: 'From above', unknownBy: 'unknown', allPhotos: 'All photos',
+      hint: 'Gold dots are landmarks, pale dots streets: tap one and watch it change over the years.', panos: 'From above', unknownBy: 'unknown', allPhotos: 'All photos',
       today: 'Today', todayHere: 'Today here', satView: 'Satellite', mapView: 'Map', back: 'Back to the photo', then: 'Then', now: 'Now', lookingToday: 'Looking for recent photos of this place…', noToday: 'No recent photos of this spot on Wikimedia Commons yet.',
     },
     tr: {
@@ -48,7 +48,7 @@
       deep: 'Gezilecek şehirler', fewer: 'Henüz az fotoğraflı', areas: 'Semtler', compare: 'Bugünle karşılaştır', compareOff: 'Eski fotoğrafa dön', pinnedN: (n) => `${n} fotoğraf haritada`,
       walks: 'Bir şehri gez', keysHint: '← → ile yürü · boşluk: otomatik', walk: 'Şehri gez', walkHere: 'Buradan gez', auto: 'Otomatik gez', pause: 'Durdur', nextStop: 'Sonraki durak', prevStop: 'Geri', walkOn: 'Buradan yürü',
       stopN: (n, all) => `${all} noktadan ${n}.`, walkDone: 'Bu şehrin bütün noktalarını gezdin.', noWalk: 'Burada gezilecek kadar yeri belli fotoğraf yok.',
-      hint: 'Altın noktalara dokun: oranın eski fotoğrafları açılır.', panos: 'Tepeden', unknownBy: 'bilinmiyor', allPhotos: 'Bütün fotoğraflar',
+      hint: 'Altın noktalar yapılar, açık renkliler sokaklar: birine dokun, yıllar içinde nasıl değiştiğini gör.', panos: 'Tepeden', unknownBy: 'bilinmiyor', allPhotos: 'Bütün fotoğraflar',
       today: 'Bugün', todayHere: 'Burası bugün', satView: 'Uydu', mapView: 'Harita', back: 'Fotoğrafa dön', then: 'O zaman', now: 'Şimdi', lookingToday: 'Buranın yeni fotoğrafları aranıyor…', noToday: "Wikimedia Commons'ta bu noktanın yeni fotoğrafı henüz yok.",
     },
   };
@@ -71,7 +71,7 @@
   }
 
   /* ---------- data ---------- */
-  const DATA_V = 'd5';   // bump when the data changes, so browsers and the CDN fetch it fresh
+  const DATA_V = 'd6';   // bump when the data changes, so browsers and the CDN fetch it fresh
   let cities = [];
   let pins = { cities: [], pins: [] };
   let places = null;
@@ -457,6 +457,7 @@
     openPanel({ kicker: (bySlug(city) || {}).name || '', title: x[lang] || x.tr, items, sub: `${t('photos', items.length)} · ${x.from}–${x.to}` });
     view.lm = { city, id, lat: x.lat, lon: x.lon };
     $('p-walk').hidden = true;
+    if (items.length) lmTimeline(items[0]);   // straight to the line of years, from the oldest; the photos side by side a tap away
     focusAt(x.lat, x.lon);
     history.replaceState(null, '', `#l=${city}/${id}`);
     mdHit('landmark');

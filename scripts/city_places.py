@@ -44,16 +44,20 @@ SPARQL = """SELECT ?item ?cat ?loc ?type ?tr ?en WHERE {
   OPTIONAL { ?item rdfs:label ?tr FILTER(lang(?tr) = "tr") }
   OPTIONAL { ?item rdfs:label ?en FILTER(lang(?en) = "en") }
 }"""
-# districts, quarters, neighbourhoods and the city itself are areas, not landmarks
+# never landmarks: areas (districts, quarters, mahalles), timelines and lists, the city itself, organisations
 NOT_A_LANDMARK = h.NOT_LANDMARK | {
-    "Q123705", "Q2983893", "Q17051044", "Q3957", "Q1147395", "Q2460358", "Q702492", "Q1907114", "Q13410441",   # areas: quarters, mahalles, districts
-    "Q18340550", "Q4167836", "Q13406463",                                                                # timelines, categories, lists
-    "Q1763828", "Q1154710", "Q483110", "Q641226", "Q974968", "Q2416723",                                  # sports venues, theme parks (events, miniatures)
-    "Q3918", "Q875538", "Q902104", "Q3914", "Q9826", "Q372690", "Q43229", "Q4830453",                     # institutions rather than buildings
-    "Q11315", "Q213441", "Q11707", "Q953806", "Q2175765", "Q928830", "Q22808403", "Q22808404", "Q1147171", "Q11606300",  # malls, shops, stops
-    "Q173387", "Q135476985", "Q6034438", "Q28016054",                                                     # single graves and stones
-    "Q406", "Q534799", "Q484652", "Q245065", "Q596850",                                                   # the city itself; organisations
+    "Q123705", "Q2983893", "Q17051044", "Q3957", "Q1147395", "Q2460358", "Q702492", "Q1907114", "Q13410441",
+    "Q18340550", "Q4167836", "Q13406463", "Q406", "Q534799", "Q484652", "Q245065", "Q596850",
 }
+# landmarks only when much photographed: Kız Kulesi is also a restaurant, Sirkeci a terminus; a metro stop, a shop,
+# a single grave or a sports hall is not, and its few photos are of events and interiors
+MINOR = {
+    "Q1763828", "Q1154710", "Q483110", "Q641226", "Q974968", "Q2416723",                                  # sports venues, theme parks
+    "Q3918", "Q875538", "Q902104", "Q3914", "Q9826", "Q372690", "Q43229", "Q4830453",                     # institutions
+    "Q11315", "Q213441", "Q11707", "Q953806", "Q2175765", "Q928830", "Q22808403", "Q22808404", "Q1147171", "Q11606300",  # shops, stops
+    "Q173387", "Q135476985", "Q6034438", "Q28016054",                                                     # graves and stones
+}
+MINOR_UNLESS = 200   # photos in the category
 
 
 def landmarks(city: str) -> list[dict]:
@@ -69,6 +73,8 @@ def landmarks(city: str) -> list[dict]:
         out.setdefault(qid, {"id": qid, "cat": b["cat"]["value"], "lat": lat, "lon": lon,
                              "tr": (b.get("tr") or {}).get("value"), "en": (b.get("en") or {}).get("value")})
     out = {q: x for q, x in out.items() if not types[q] & NOT_A_LANDMARK}
+    for q, x in out.items():
+        x["minor"] = bool(types[q] & MINOR)
     print(f"  {len(out)} landmarks with a Commons category", flush=True)
     # the largest categories first
     items = list(out.values())
@@ -78,7 +84,91 @@ def landmarks(city: str) -> list[dict]:
         for x in items[i:i + 50]:
             ci = size.get(x["cat"], {})
             x["size"] = ci.get("files", 0) + 30 * ci.get("subcats", 0)
-    return [x for x in sorted(items, key=lambda x: -x["size"]) if x["size"] >= MIN_FILES][:TOP]
+    items = [x for x in items if x["size"] >= (MINOR_UNLESS if x.pop("minor") else MIN_FILES)]
+    return sorted(items, key=lambda x: -x["size"])[:TOP]
+
+
+LANGS = "tr|en|fr|de|it|el|nl"
+NOT_A_NAME = re.compile(r"^(istanbul|constantinople|galata|pera|stamboul|golden horn|haliç|beyoğlu|fatih)$", re.I)
+# how the captions of the 1850s–1950s name the city's landmarks, which Wikidata does not list: travellers' French,
+# English and German, and the Ottoman spellings of the studios; by the landmark's Turkish name
+OLD_NAMES = {
+    "Ayasofya": ["St. Sophia", "St Sophia", "Saint Sophia", "Sancta Sophia", "Sainte Sophie", "Sainte-Sophie", "Ste Sophie", "Aya Sofia", "Aya Sofya", "Santa Sofia", "Hagia Sofia", "Sophienkirche"],
+    "Sultanahmet Camii": ["Sultan Ahmed", "Sultan Ahmet", "Ahmedieh", "Ahmediye", "Mosquée du Sultan Ahmed", "Mosque of Sultan Ahmed", "Blue Mosque", "Mosquée bleue"],
+    "Galata Kulesi": ["Galata Tower", "Tour de Galata", "Galata-Turm", "Galataturm", "Torre di Galata"],
+    "Galata Köprüsü": ["Galata Bridge", "Pont de Galata", "Galatabrücke", "Galata-Brücke", "Galata Brücke", "Ponte di Galata"],
+    "Atmeydanı": ["Hippodrome", "Atmeidan", "At Meidan", "At Meydani", "Hippodrom"],
+    "Yeni Cami": ["Yeni Djami", "Yeni Cami", "Yeni Jami", "Yeni Valide", "Valide Mosque", "New Mosque", "Mosquée Yeni", "Mosquée de la Validé"],
+    "Süleymaniye Camii": ["Suleymanie", "Suleimanie", "Suleymaniye", "Suleimaniye", "Mosque of Suleiman", "Mosquée de Soliman", "Süleymaniye"],
+    "Dolmabahçe Sarayı": ["Dolma Bagtché", "Dolma-Bagtché", "Dolmabagtche", "Dolma Baghtché", "Dolmabagche", "Dolma Bahtche", "Dolma Bagdche", "Dolmabahce"],
+    "Beylerbeyi Sarayı": ["Beylerbey", "Beglerbeg", "Beylerbei", "Beylerbeyi"],
+    "Rumeli Hisarı": ["Roumeli Hissar", "Rumeli Hissar", "Rumelihisar", "Roumeli Hissari", "Rumeli Hisari", "Rumelihisarı"],
+    "Anadolu Hisarı": ["Anatoli Hissar", "Anadoli Hissar", "Anadolu Hissar", "Anadolu Hisari", "Anadoluhisarı"],
+    "Kız Kulesi": ["Leander's Tower", "Leanders Tower", "Tour de Léandre", "Tour de Leandre", "Maiden's Tower", "Maidens Tower", "Kiz Kulesi", "Kız Kulesi", "Leanderturm"],
+    "Konstantinopolis Surları": ["walls of Constantinople", "Theodosian walls", "Theodosian Wall", "land walls", "murailles de Constantinople", "Stadtmauer"],
+    "Topkapı Sarayı": ["Topkapi", "Top Kapou", "Old Seraglio", "Vieux Sérail", "Seraglio Palace", "Palace of the Seraglio"],
+    "Sarayburnu": ["Seraglio Point", "Pointe du Sérail", "Saray Burnu", "Sarayburnu", "Serail-Spitze"],
+    "Çemberlitaş Sütunu": ["Burnt Column", "Burned Column", "Colonne brûlée", "Colonne de Constantin", "Column of Constantine", "Cemberlitas", "Çemberlitaş"],
+    "Dikilitaş": ["Obelisk of Theodosius", "Egyptian Obelisk", "Obélisque de Théodose", "Obelisk of Thutmose"],
+    "Örme Dikilitaş": ["Walled Obelisk", "Colossus", "Column of Constantine Porphyrogenitus", "Obélisque muré"],
+    "Bayezid Camii": ["Mosque of Bayezid", "Bayezid Mosque", "Bayazid", "Bajazet", "Mosquée de Bajazet", "Beyazit Mosque", "Beyazıt Camii"],
+    "Beyazıt Kulesi": ["Seraskier Tower", "Serasker Tower", "Tour du Séraskier", "Fire Tower", "Beyazit Tower"],
+    "Kapalıçarşı": ["Grand Bazaar", "Grand Bazar", "Great Bazaar", "Kapali Carsi", "Kapalı Çarşı"],
+    "Nusretiye Camii": ["Nousretieh", "Nusretiye", "Tophane Mosque", "Mosquée de Tophané"],
+    "Ortaköy Camii": ["Ortakeuy", "Ortaköy Mosque", "Ortakoy Mosque", "Mecidiye Mosque", "Mosquée d'Ortakeuy"],
+    "Yedikule Hisarı": ["Yedikule", "Seven Towers", "Sept Tours", "Château des Sept Tours", "Yedi Kule"],
+    "İstanbul Boğazı": ["Bosphorus", "Bosporus", "Bosphore", "Bospor", "Boğaziçi"],
+    "Haydarpaşa Garı": ["Haidar Pacha", "Haidarpacha", "Haydarpasa station", "Haidar-Pascha"],
+    "Sirkeci Garı": ["Sirkeci station", "Sirkedji", "Gare de Sirkedji", "Orient Express station"],
+    "Yıldız Camii": ["Hamidiye Mosque", "Yildiz Mosque", "Mosquée de Yildiz", "Selamlik", "Selamlık"],
+    "Bozdoğan Kemeri": ["Aqueduct of Valens", "Valens Aqueduct", "Aqueduc de Valens", "Bozdogan"],
+    "Fatih Camii": ["Mosque of Mehmed", "Mehmet II Mosque", "Mosquée de Mahomet II", "Fatih Mosque", "Mosque of the Conqueror"],
+    "Şehzade Camii": ["Shehzade", "Chehzadé", "Sehzade Mosque", "Prince's Mosque"],
+    "Eyüp Sultan Camii": ["Eyoub", "Eyub Mosque", "Eyup Sultan", "Mosquée d'Eyoub"],
+    "Pera Palas Oteli": ["Pera Palace", "Péra Palace"],
+    "İstiklal Caddesi": ["Grande Rue de Péra", "Grand Rue de Pera", "Grande rue de Pera", "Cadde-i Kebir", "Istiklal Avenue", "Istiklal Street"],
+    "Kariye Camii": ["Kariye", "Chora Church", "Kahrié Djami", "Kahriye"],
+    "Küçük Ayasofya Camii": ["Little Hagia Sophia", "Petite Sainte-Sophie", "Küçük Ayasofya", "Kutchuk Aya Sofia"],
+    "Aya İrini": ["Hagia Irene", "Sainte-Irène", "St. Irene", "Saint Irene", "Aya Irini"],
+}
+
+
+def names(lms: list[dict], city: str) -> dict[str, list[str]]:
+    """Every name a landmark goes by, in the languages old captions are written in, from Wikidata; cached."""
+    f = h.CACHE / city / "names.json"
+    if f.exists():
+        return json.loads(f.read_text("utf-8"))
+    out = {}
+    ids = [x["id"] for x in lms]
+    for i in range(0, len(ids), 50):
+        d = h.call("https://www.wikidata.org/w/api.php", action="wbgetentities", ids="|".join(ids[i:i + 50]), props="labels|aliases", languages=LANGS)
+        for q, e in d.get("entities", {}).items():
+            ns = {v["value"] for v in e.get("labels", {}).values()}
+            ns |= {a["value"] for al in e.get("aliases", {}).values() for a in al}
+            # a name must say which building it is: long enough, and not just the quarter or the city
+            out[q] = [n for n in ns if len(n) >= 8 and not NOT_A_NAME.match(n)]
+    for x in lms:   # the old spellings, on top of Wikidata's
+        out.setdefault(x["id"], [])
+        out[x["id"]] = sorted(set(out[x["id"]]) | set(OLD_NAMES.get(x.get("tr") or "", [])), key=len, reverse=True)
+    f.write_text(json.dumps(out, ensure_ascii=False), "utf-8")
+    return out
+
+
+def named(rows: list[dict], lms: list[dict], city: str) -> dict[str, list[str]]:
+    """Photos without a place (the city's period categories) given to the landmark their caption names; when several
+    are named, the longest name wins (the "Galata Bridge" over "Galata")."""
+    pats = []
+    for x in lms:
+        for n in names(lms, city).get(x["id"], []):
+            pats.append((len(n), x["id"], re.compile(r"(?<!\w)" + re.escape(n).replace(r"\ ", r"[\s_-]+") + r"(?!\w)", re.I)))
+    pats.sort(key=lambda p: -p[0])
+    out = defaultdict(list)
+    for r in rows:
+        text = " ".join([r["title"][5:].rsplit(".", 1)[0], r.get("name", ""), r.get("desc", "")[:240]])
+        hit = next((q for _, q, pat in pats if pat.search(text)), None)
+        if hit:
+            out[hit].append(r["title"])
+    return out
 
 
 def files_of(cat: str) -> list[str]:
@@ -106,14 +196,20 @@ def files_of(cat: str) -> list[str]:
 def main(city: str) -> None:
     base = h.CACHE / city
     lms_file = base / "landmarks.json"
-    if lms_file.exists():
-        lms = json.loads(lms_file.read_text("utf-8"))
-    else:
+    before = {x["id"]: x for x in json.loads(lms_file.read_text("utf-8"))} if lms_file.exists() else {}
+    if "--again" in sys.argv or not before:
+        # the list again (the rules may have changed); a category walked before is not walked again
         lms = landmarks(city)
+        new = [x for x in lms if x["id"] not in before]
         with ThreadPoolExecutor(3) as pool:
-            for x, fs in zip(lms, pool.map(lambda x: files_of(x["cat"]), lms)):
+            for x, fs in zip(new, pool.map(lambda x: files_of(x["cat"]), new)):
                 x["files"] = fs
+        for x in lms:
+            x.setdefault("files", before.get(x["id"], {}).get("files", []))
         lms_file.write_text(json.dumps(lms, ensure_ascii=False), "utf-8")
+        print(f"  {len(new)} landmarks new to the list", flush=True)
+    else:
+        lms = list(before.values())
     print(f"  {len(lms)} landmarks, {sum(len(x['files']) for x in lms)} files", flush=True)
 
     # describe the files the city harvest has not seen (photos without a camera position, old scans)
@@ -133,6 +229,17 @@ def main(city: str) -> None:
     if "--collect" in sys.argv:   # only the slow part that needs no GPU
         return
 
+    # photos of the city's periods ("Istanbul in the 1910s") that have no place: to the landmark they name
+    dec = base / "info_decades.jsonl"
+    if dec.exists():
+        drows = [json.loads(line) for line in dec.read_text("utf-8").splitlines()]
+        for r in drows:
+            info.setdefault(r["title"], r)
+        by = named(drows, [x for x in lms if x["id"] not in NOT_A_LANDMARK], city)
+        for x in lms:
+            x["files"] = list(dict.fromkeys(x["files"] + by.get(x["id"], [])))
+        print(f"  {sum(len(v) for v in by.values())} photos without a place given to {len(by)} landmarks by name", flush=True)
+
     # the same checks as the spots: licence, year, size, words; then CLIP
     rows_by = {}
     for x in lms:
@@ -142,7 +249,7 @@ def main(city: str) -> None:
             if not r:
                 continue
             y = r.get("y")
-            if not y or y < 1850 or y > 2026 or not h.FREE.match(r.get("lic", "")) or r.get("mime") not in ("image/jpeg", "image/png") or not r.get("th"):
+            if not y or y < 1850 or y > 2026 or not h.FREE.match(r.get("lic", "")) or r.get("mime") not in ("image/jpeg", "image/png", "image/tiff") or not r.get("th"):
                 continue
             if min(r.get("w", 0), r.get("h", 0)) < 500:
                 continue
@@ -158,7 +265,8 @@ def main(city: str) -> None:
             by[cb.period(r["y"])].append(r)
         keep = []
         for p, group in by.items():
-            keep += group if group[0]["y"] < cb.RECENT else sorted(group, key=lambda r: -(r["w"] * r["h"]))[:PER_PERIOD]
+            # three times what is shown goes to the check, so the ones left out make room for the next best
+            keep += group if group[0]["y"] < cb.RECENT else sorted(group, key=lambda r: -(r["w"] * r["h"]))[:3 * PER_PERIOD]
         rows_by[x["id"]] = keep
     known = cb.look(city, [r for rs in rows_by.values() for r in rs])
     out = h.PUB / "t" / city / "p"
@@ -170,6 +278,10 @@ def main(city: str) -> None:
         if x["id"] in NOT_A_LANDMARK:   # also when the list was gathered before an item was ruled out
             continue
         rows = [r for r in rows_by[x["id"]] if r["title"] in known and cb.worth(r, known)]
+        per = defaultdict(list)
+        for r in sorted(rows, key=lambda r: -(r["w"] * r["h"])):
+            per[cb.period(r["y"])].append(r)
+        rows = [r for p, rs in per.items() for r in (rs if rs[0]["y"] < cb.RECENT else rs[:PER_PERIOD])]
         if len({cb.period(r["y"]) for r in rows}) < MIN_PERIODS or len(rows) < 4:
             continue
         rows.sort(key=lambda r: r["y"])

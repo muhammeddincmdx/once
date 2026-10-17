@@ -77,7 +77,7 @@ def candidates(city: str) -> list[dict]:
         r = json.loads(line)
         y = r.get("y")
         # before 1850 there were hardly any photographs of the city: what is dated so is a drawing or a print
-        if not y or y < 1850 or y > 2026 or not h.FREE.match(r.get("lic", "")) or r.get("mime") not in ("image/jpeg", "image/png"):
+        if not y or y < 1850 or y > 2026 or not h.FREE.match(r.get("lic", "")) or r.get("mime") not in ("image/jpeg", "image/png", "image/tiff"):
             continue
         if min(r.get("w", 0), r.get("h", 0)) < 600 or not r.get("th"):
             continue
