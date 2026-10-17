@@ -26,7 +26,7 @@
       deep: 'Cities to walk', fewer: 'Fewer photos so far', areas: 'Quarters', compare: 'Compare with today', compareOff: 'Back to the old photo', pinnedN: (n) => `${n} photos on the map`,
       walks: 'Walk a city', keysHint: '← → to walk · space for auto', walk: 'Walk the city', walkHere: 'Walk from here', auto: 'Auto walk', pause: 'Pause', nextStop: 'Next stop', prevStop: 'Back', walkOn: 'Walk on',
       stopN: (n, all) => `stop ${n} of ${all}`, walkDone: 'You have seen every spot of this city.', noWalk: 'Too few photos with a known spot here to walk.',
-      hint: 'Tap a gold dot to see the old photographs of that place.', panos: 'From above', unknownBy: 'unknown',
+      hint: 'Tap a gold dot to see the old photographs of that place.', panos: 'From above', unknownBy: 'unknown', allPhotos: 'All photos',
       today: 'Today', todayHere: 'Today here', satView: 'Satellite', mapView: 'Map', back: 'Back to the photo', then: 'Then', now: 'Now', lookingToday: 'Looking for recent photos of this place…', noToday: 'No recent photos of this spot on Wikimedia Commons yet.',
     },
     tr: {
@@ -48,7 +48,7 @@
       deep: 'Gezilecek şehirler', fewer: 'Henüz az fotoğraflı', areas: 'Semtler', compare: 'Bugünle karşılaştır', compareOff: 'Eski fotoğrafa dön', pinnedN: (n) => `${n} fotoğraf haritada`,
       walks: 'Bir şehri gez', keysHint: '← → ile yürü · boşluk: otomatik', walk: 'Şehri gez', walkHere: 'Buradan gez', auto: 'Otomatik gez', pause: 'Durdur', nextStop: 'Sonraki durak', prevStop: 'Geri', walkOn: 'Buradan yürü',
       stopN: (n, all) => `${all} noktadan ${n}.`, walkDone: 'Bu şehrin bütün noktalarını gezdin.', noWalk: 'Burada gezilecek kadar yeri belli fotoğraf yok.',
-      hint: 'Altın noktalara dokun: oranın eski fotoğrafları açılır.', panos: 'Tepeden', unknownBy: 'bilinmiyor',
+      hint: 'Altın noktalara dokun: oranın eski fotoğrafları açılır.', panos: 'Tepeden', unknownBy: 'bilinmiyor', allPhotos: 'Bütün fotoğraflar',
       today: 'Bugün', todayHere: 'Burası bugün', satView: 'Uydu', mapView: 'Harita', back: 'Fotoğrafa dön', then: 'O zaman', now: 'Şimdi', lookingToday: 'Buranın yeni fotoğrafları aranıyor…', noToday: "Wikimedia Commons'ta bu noktanın yeni fotoğrafı henüz yok.",
     },
   };
@@ -421,6 +421,7 @@
     const at = (y) => ((Math.max(TL_FROM, y) - TL_FROM) / (TL_TO - TL_FROM)) * 100;
     $('tl-track').innerHTML = [1850, 1900, 1950, 2000].map((y) => `<span class="tl-tick" style="left:${at(y)}%">${y}</span>`).join('') +
       list.map((x, k) => `<button class="tl-dot${k === tl.k ? ' on' : ''}${x.y < 1960 ? ' old' : ''}" data-k="${k}" style="left:${at(x.y)}%" aria-label="${x.y}"></button>`).join('');
+    $('tl-track').classList.toggle('dense', list.length > 20);   // many years: smaller marks, so they do not pile up
     $('tl-prev').disabled = tl.k === 0;
     $('tl-next').disabled = tl.k === list.length - 1;
     const vs = tl.spot.views;
@@ -440,19 +441,48 @@
   $('tl-prev').addEventListener('click', () => tlGo(tl.k - 1));
   $('tl-next').addEventListener('click', () => tlGo(tl.k + 1));
   $('tl-views').addEventListener('click', (e) => { const b = e.target.closest('[data-v]'); if (b) { tl.v = +b.dataset.v; tl.k = 0; renderTl(); } });
-  $('tl-img').addEventListener('click', () => { if (tl) tlGo(tl.k + 1 < tl.spot.views[tl.v].length ? tl.k + 1 : 0); });
+  $('tl-img').addEventListener('click', () => { if (tl && !matchMedia('(pointer: coarse)').matches) tlGo(tl.k + 1 < tl.spot.views[tl.v].length ? tl.k + 1 : 0); });
   async function openLandmark(city, id) {
     const x = (tlPlaces.get(city) || []).find((l) => l.id === id);
     if (!x) return;
     const photos = await fetch(`/data/t/${city}/p/${id}.json?${DATA_V}`).then((r) => r.json()).catch(() => []);
     const items = photos.map((p, i) => ({ slug: city, i, lm: true, p: { ...p, dec: `${Math.floor(p.y / 10) * 10}s` } }));
     openPanel({ kicker: (bySlug(city) || {}).name || '', title: x[lang] || x.tr, items, sub: `${t('photos', items.length)} · ${x.from}–${x.to}` });
+    view.lm = { city, id, lat: x.lat, lon: x.lon };
     $('p-walk').hidden = true;
     focusAt(x.lat, x.lon);
     history.replaceState(null, '', `#l=${city}/${id}`);
     mdHit('landmark');
   }
-  function closeTl() { tl = null; $('tl').hidden = true; $('panel').classList.remove('timeline'); }
+  function closeTl() { tl = null; $('tl').hidden = true; $('tl-back').hidden = true; $('panel').classList.remove('timeline'); }
+  // from a landmark's photos side by side to the one tapped, large, on the line of all its years; and back
+  function lmTimeline(item) {
+    const list = view.items.map((x) => x.p);
+    tl = { city: view.lm.city, spot: { views: [list], lat: view.lm.lat, lon: view.lm.lon }, v: 0, k: Math.max(0, list.indexOf(item.p)), lm: view };
+    ['decades', 'grid', 'more'].forEach((x) => { $(x).hidden = true; });
+    $('tl').hidden = false;
+    $('tl-back').hidden = false;
+    $('panel').classList.add('timeline');
+    renderTl();
+  }
+  $('tl-back').addEventListener('click', () => {
+    const v = tl && tl.lm;
+    closeTl();
+    if (!v) return;
+    view = v;
+    $('grid').hidden = false;
+    $('decades').hidden = false;
+    $('more').hidden = filtered().length <= view.shown;
+  });
+  // on a phone the photo follows the finger: a swipe left is later, right is earlier
+  let swipeX = null;
+  $('tl-img').addEventListener('touchstart', (e) => { swipeX = e.touches[0].clientX; }, { passive: true });
+  $('tl-img').addEventListener('touchend', (e) => {
+    if (swipeX == null || !tl) return;
+    const dx = e.changedTouches[0].clientX - swipeX;
+    swipeX = null;
+    if (Math.abs(dx) > 40) tlGo(tl.k + (dx < 0 ? 1 : -1));
+  });
 
   /* ---------- search ---------- */
   let sel = -1, results = [];
@@ -528,7 +558,8 @@
     mdHit('photo');
   }
   // some archives put a web address where the photographer's name goes: that is no name
-  const byline = (by) => (!by || /https?:|www\.|\.(gov|org|com)\b/i.test(by) ? t('unknownBy') : by);
+  const byline = (by) => { by = String(by || '').replace(/^(.{3,}?)\1$/, '$1').trim(); return by0(by); };
+  const by0 = (by) => (!by || /^unknown( author| photographer)?$|^anonymous$|^anonim$/i.test(by) || /https?:|www\.|\.(gov|org|com)\b/i.test(by) ? t('unknownBy') : by);
   const credit = (p) => `${esc(t('by'))}: ${esc(byline(p.by))} · ${esc(p.lic)} · <a href="${esc(p.src)}" target="_blank" rel="noopener">${esc(t('on'))}</a>`;
 
   /* ---------- today: recent, freely licensed photos of the same spot from Wikimedia Commons ---------- */
@@ -594,7 +625,11 @@
   $('v-today').addEventListener('click', viewerToday);
   $('c-strip').addEventListener('click', (e) => { const b = e.target.closest('button[data-i]'); if (b) showNow(+b.dataset.i); });
   $('c-back').addEventListener('click', () => { $('compare').hidden = true; $('viewer').querySelector('figure').hidden = false; });
-  $('grid').addEventListener('click', (e) => { const b = e.target.closest('button[data-k]'); if (b) openViewer(+b.dataset.k); });
+  $('grid').addEventListener('click', (e) => {
+    const b = e.target.closest('button[data-k]');
+    if (!b) return;
+    if (view && view.lm) lmTimeline(filtered()[+b.dataset.k]); else openViewer(+b.dataset.k);
+  });
   $('v-prev').addEventListener('click', () => openViewer(vk - 1));
   $('v-next').addEventListener('click', () => openViewer(vk + 1));
   $('v-close').addEventListener('click', () => { $('viewer').hidden = true; });

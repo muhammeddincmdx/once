@@ -19,7 +19,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Young+Serif&family=Instrument+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="/vendor/maplibre-gl.css" />
-  <link rel="stylesheet" href="/style.css?v=14" />
+  <link rel="stylesheet" href="/style.css?v=16" />
   <script type="application/ld+json">{"@context":"https://schema.org","@type":"WebApplication","name":"Once","url":"https://once.mdworks.dev/","applicationCategory":"EducationalApplication","operatingSystem":"Any","description":"Old photographs of the world's cities on a map, from the 1850s to the 1960s, freely licensed from Wikimedia Commons.","offers":{"@type":"Offer","price":"0","priceCurrency":"USD"}}</script>
   <script async src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-5011839648327891" crossorigin="anonymous"></script>
 </head>
@@ -51,6 +51,7 @@
       <button class="x" id="p-close" aria-label="Close">×</button>
     </div>
     <div class="tl" id="tl" hidden>
+      <button class="tl-back" id="tl-back" hidden>‹ <span data-t="allPhotos">All photos</span></button>
       <figure class="tl-photo"><img id="tl-img" alt="" /><b class="tl-year" id="tl-year"></b></figure>
       <div class="tl-nav"><button class="chip" id="tl-prev" aria-label="Earlier">‹</button><div class="tl-track" id="tl-track"></div><button class="chip" id="tl-next" aria-label="Later">›</button></div>
       <small class="tl-credit" id="tl-credit"></small>
@@ -125,6 +126,6 @@
   <noscript><p style="padding:24px">Once shows old photographs of the world's cities on a map. It needs JavaScript.</p></noscript>
   <script>window.mdHit=function(k){try{navigator.sendBeacon("https://mdworks.dev/api/hit",JSON.stringify({s:location.hostname,p:location.pathname,r:document.referrer,k:k}))}catch(e){}};mdHit()</script>
   <script src="/vendor/maplibre-gl.js"></script>
-  <script src="/app.js?v=42"></script>
+  <script src="/app.js?v=44"></script>
 </body>
 </html>
