@@ -26,7 +26,7 @@
       deep: 'Cities to walk', fewer: 'Fewer photos so far', areas: 'Quarters', compare: 'Compare with today', compareOff: 'Back to the old photo', pinnedN: (n) => `${n} photos on the map`,
       walks: 'Walk a city', keysHint: '← → to walk · space for auto', walk: 'Walk the city', walkHere: 'Walk from here', auto: 'Auto walk', pause: 'Pause', nextStop: 'Next stop', prevStop: 'Back', walkOn: 'Walk on',
       stopN: (n, all) => `stop ${n} of ${all}`, walkDone: 'You have seen every spot of this city.', noWalk: 'Too few photos with a known spot here to walk.',
-      hint: 'Tap a gold dot to see the old photographs of that place.',
+      hint: 'Tap a gold dot to see the old photographs of that place.', panos: 'From above',
       today: 'Today', todayHere: 'Today here', satView: 'Satellite', mapView: 'Map', back: 'Back to the photo', then: 'Then', now: 'Now', lookingToday: 'Looking for recent photos of this place…', noToday: 'No recent photos of this spot on Wikimedia Commons yet.',
     },
     tr: {
@@ -48,7 +48,7 @@
       deep: 'Gezilecek şehirler', fewer: 'Henüz az fotoğraflı', areas: 'Semtler', compare: 'Bugünle karşılaştır', compareOff: 'Eski fotoğrafa dön', pinnedN: (n) => `${n} fotoğraf haritada`,
       walks: 'Bir şehri gez', keysHint: '← → ile yürü · boşluk: otomatik', walk: 'Şehri gez', walkHere: 'Buradan gez', auto: 'Otomatik gez', pause: 'Durdur', nextStop: 'Sonraki durak', prevStop: 'Geri', walkOn: 'Buradan yürü',
       stopN: (n, all) => `${all} noktadan ${n}.`, walkDone: 'Bu şehrin bütün noktalarını gezdin.', noWalk: 'Burada gezilecek kadar yeri belli fotoğraf yok.',
-      hint: 'Altın noktalara dokun: oranın eski fotoğrafları açılır.',
+      hint: 'Altın noktalara dokun: oranın eski fotoğrafları açılır.', panos: 'Tepeden',
       today: 'Bugün', todayHere: 'Burası bugün', satView: 'Uydu', mapView: 'Harita', back: 'Fotoğrafa dön', then: 'O zaman', now: 'Şimdi', lookingToday: 'Buranın yeni fotoğrafları aranıyor…', noToday: "Wikimedia Commons'ta bu noktanın yeni fotoğrafı henüz yok.",
     },
   };
@@ -93,7 +93,7 @@
     bounds: [[25.6, 35.8], [44.9, 42.2]],   // all of Türkiye on any screen, a phone held upright too
     fitBoundsOptions: { padding: { top: mobile ? 130 : 70, bottom: 20, left: 10, right: 10 } },
     minZoom: 3.4,
-    maxZoom: 15,
+    maxZoom: 18,
     maxBounds: [[10, 6], [60, 64]],   // tall enough that a phone held upright can still see the whole country
     maxPitch: 0,
     attributionControl: false,
@@ -116,6 +116,12 @@
     map.addLayer({ id: 'cluster-n', type: 'symbol', source: 'pins', filter: ['has', 'point_count'], minzoom: 9,
       layout: { 'text-field': ['get', 'point_count_abbreviated'], 'text-font': ['Noto Sans Bold'], 'text-size': 11, 'text-allow-overlap': true },
       paint: { 'text-color': '#f5eee2' } });
+    if (!map.hasImage('cone')) map.addImage('cone', coneImage(), { pixelRatio: 2 });
+    map.addLayer({ id: 'cone', type: 'symbol', source: 'pins', minzoom: 12.5,
+      filter: ['all', ['!', ['has', 'point_count']], ['>=', ['get', 'd'], 0]],
+      layout: { 'icon-image': 'cone', 'icon-anchor': 'bottom', 'icon-rotate': ['get', 'd'], 'icon-rotation-alignment': 'map',
+        'icon-allow-overlap': true, 'icon-ignore-placement': true, 'icon-size': ['interpolate', ['linear'], ['zoom'], 12.5, 0.45, 17, 1.1] },
+      paint: { 'icon-opacity': ['interpolate', ['linear'], ['zoom'], 12.5, 0, 13.5, 0.95] } });
     map.addLayer({ id: 'pin', type: 'circle', source: 'pins', filter: ['!', ['has', 'point_count']], minzoom: 9,
       paint: { 'circle-color': '#e8b25a', 'circle-radius': 6.5, 'circle-stroke-color': '#1b1713', 'circle-stroke-width': 2 } });
     map.addLayer({ id: 'focus', type: 'circle', source: 'focus',
@@ -124,6 +130,22 @@
     if (pending) { pending(); pending = null; }
   });
   let styleReady = false, pending = null;
+  // a wedge of light from the photographer's spot, the way the camera looked: 60° wide, fading with distance
+  function coneImage() {
+    const W = 160, H = 160, c = document.createElement('canvas');
+    c.width = W; c.height = H;
+    const g = c.getContext('2d'), x = W / 2, y = H, r = H - 4, a = Math.PI / 6;
+    const fill = g.createRadialGradient(x, y, 4, x, y, r);
+    fill.addColorStop(0, 'rgba(232,178,90,0.75)');
+    fill.addColorStop(1, 'rgba(232,178,90,0)');
+    g.beginPath();
+    g.moveTo(x, y);
+    g.arc(x, y, r, -Math.PI / 2 - a, -Math.PI / 2 + a);
+    g.closePath();
+    g.fillStyle = fill;
+    g.fill();
+    return g.getImageData(0, 0, W, H);
+  }
   map.touchZoomRotate.disableRotation();
   map.dragRotate.disable();
 
@@ -140,7 +162,7 @@
     ]);
     const put = () => {
       map.getSource('cities').setData({ type: 'FeatureCollection', features: cities.map((c) => ({ type: 'Feature', properties: { slug: c.slug, n: c.n }, geometry: { type: 'Point', coordinates: [c.lon, c.lat] } })) });
-      map.getSource('pins').setData({ type: 'FeatureCollection', features: pins.pins.map(([lat, lon, ci, pi]) => ({ type: 'Feature', properties: { c: pins.cities[ci], i: pi }, geometry: { type: 'Point', coordinates: [lon, lat] } })) });
+      map.getSource('pins').setData({ type: 'FeatureCollection', features: pins.pins.map(([lat, lon, ci, pi, d]) => ({ type: 'Feature', properties: { c: pins.cities[ci], i: pi, d: d ?? -1 }, geometry: { type: 'Point', coordinates: [lon, lat] } })) });
     };
     if (styleReady) put(); else pending = put;
     if (!location.hash) toast(t('hint'), 6000);
@@ -153,23 +175,25 @@
     view = { items, dec: 'all', shown: PAGE, center, today: null };
     $('p-kicker').textContent = kicker || '';
     $('p-title').textContent = title;
-    $('p-sub').textContent = sub || t('photos', items.length);
+    $('p-sub').textContent = sub || t('photos', items.filter((x) => !x.p.pano).length);
     $('p-note').hidden = !note;
     $('p-note').textContent = note || '';
-    const counts = {};
-    items.forEach((x) => { counts[x.p.dec] = (counts[x.p.dec] || 0) + 1; });
+    const counts = {}, street = items.filter((x) => !x.p.pano), panos = items.length - street.length;
+    street.forEach((x) => { counts[x.p.dec] = (counts[x.p.dec] || 0) + 1; });
     const decs = Object.keys(counts).sort();
-    $('decades').innerHTML = `<button data-dec="all" class="on">${esc(t('all'))} <small>${items.length}</small></button>` +
+    $('decades').innerHTML = `<button data-dec="all" class="on">${esc(t('all'))} <small>${street.length}</small></button>` +
       decs.map((d) => `<button data-dec="${d}">${d} <small>${counts[d]}</small></button>`).join('') +
+      (panos ? `<button data-dec="pano">${esc(t('panos'))} <small>${panos}</small></button>` : '') +
       (center ? `<button data-dec="today">${esc(t('today'))}</button>` : '');
-    $('decades').hidden = decs.length < 2 && !center;
+    $('decades').hidden = decs.length < 2 && !center && !panos;
     $('p-walk').hidden = !items.some((x) => 'lat' in x.p);
     $('areas').hidden = true;
     $('panel').hidden = false;
     $('grid').scrollTop = 0;
     renderGrid();
   }
-  const filtered = () => (view.dec === 'today' ? view.today || [] : view.dec === 'all' ? view.items : view.items.filter((x) => x.p.dec === view.dec));
+  const filtered = () => (view.dec === 'today' ? view.today || [] : view.dec === 'pano' ? view.items.filter((x) => x.p.pano)
+    : view.items.filter((x) => !x.p.pano && (view.dec === 'all' || x.p.dec === view.dec)));
   function renderGrid() {
     const list = filtered();
     if (view.dec === 'today' && !list.length) {
@@ -505,7 +529,7 @@
   function stopsOf(slug, data) {
     const stops = [];
     data.forEach((p, i) => {
-      if (!('lat' in p)) return;
+      if (!('lat' in p) || p.pano) return;
       let s = stops.find((st) => km(st.lat, st.lon, p.lat, p.lon) < 0.04);
       if (!s) stops.push(s = { lat: p.lat, lon: p.lon, items: [] });
       s.items.push({ slug, i, p });

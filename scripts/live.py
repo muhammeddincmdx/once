@@ -20,6 +20,9 @@ LIVE = {"TR"}
 # gathered twice: the town file is folded into the city's
 MERGE = {"tr-izmir": "izmir", "tr-konak": "izmir", "tr-ankara": "ankara", "tr-altindag": "ankara"}
 REJECTED = h.ROOT / "data" / "rejected.json"   # file titles, with why, kept in the repo so the choice is reviewable
+VIEWS = h.ROOT / "data" / "viewpoints.json"     # where a photo was taken from (scripts/viewpoint.py, checked by eye)
+PANOS = h.ROOT / "data" / "panoramas.json"      # views from high above: their own section, not on the street map
+WRONG_VIEWS = h.ROOT / "data" / "viewpoints_wrong.json"   # matches that looked right to the machine and wrong to the eye
 
 
 def merge(index: list[dict]) -> list[dict]:
@@ -46,24 +49,42 @@ def main() -> None:
     h.build_index()   # the whole archive's index, after the merge
     index = json.loads((h.PUB / "cities.json").read_text("utf-8"))
     rejected = set(json.loads(REJECTED.read_text("utf-8"))) if REJECTED.exists() else set()
+    load = lambda f: json.loads(f.read_text("utf-8")) if f.exists() else {}
+    wrong = set(load(WRONG_VIEWS))
+    views = {k: v for k, v in load(VIEWS).items() if k not in wrong}
+    panos = load(PANOS)
     cities, pins, places = [], [], {}
     for c in index:
         if c.get("cc") not in LIVE:
             continue
         photos = json.loads((h.PUB / "city" / f"{c['slug']}.json").read_text("utf-8"))
         keep = [p for p in photos if p["title"] not in rejected]
-        if len(keep) != len(photos):   # the city file itself loses them, so every view agrees
-            (h.PUB / "city" / f"{c['slug']}.json").write_text(json.dumps(keep, ensure_ascii=False, separators=(",", ":")), "utf-8")
+        for p in keep:
+            # the pin goes where the photographer stood; the subject's place is kept beside it
+            if "subj" in p:
+                p["lat"], p["lon"] = p.pop("subj")
+            p.pop("dir", None)
+            p.pop("pano", None)
+            v = views.get(p["title"])
+            if v and "lat" in p:
+                p["subj"] = [p["lat"], p["lon"]]
+                p["lat"], p["lon"] = v["cam"]
+                if "dir" in v:
+                    p["dir"] = v["dir"]
+            if p["title"] in panos:
+                p["pano"] = 1
+        (h.PUB / "city" / f"{c['slug']}.json").write_text(json.dumps(keep, ensure_ascii=False, separators=(",", ":")), "utf-8")
         if len(keep) < 2:
             continue
         ci = len(cities)
-        cities.append({**c, "n": len(keep), "pins": sum(1 for p in keep if "lat" in p)})
+        cities.append({**c, "n": len(keep), "pins": sum(1 for p in keep if "lat" in p and not p.get("pano"))})
         for pi, p in enumerate(keep):
-            if "lat" not in p:
+            if "lat" not in p or p.get("pano"):
                 continue
-            pins.append([p["lat"], p["lon"], ci, pi])
+            pins.append([p["lat"], p["lon"], ci, pi] + ([p["dir"]] if "dir" in p else []))
             if p.get("place"):
-                e = places.setdefault((p["place"], c["slug"]), {"n": p["place"], "c": c["slug"], "lat": p["lat"], "lon": p["lon"], "k": 0})
+                at = p.get("subj") or [p["lat"], p["lon"]]
+                e = places.setdefault((p["place"], c["slug"]), {"n": p["place"], "c": c["slug"], "lat": at[0], "lon": at[1], "k": 0})
                 e["k"] += 1
     out = h.PUB / "live"
     out.mkdir(exist_ok=True)
