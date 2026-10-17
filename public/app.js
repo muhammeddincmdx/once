@@ -71,7 +71,7 @@
   }
 
   /* ---------- data ---------- */
-  const DATA_V = 'd4';   // bump when the data changes, so browsers and the CDN fetch it fresh
+  const DATA_V = 'd5';   // bump when the data changes, so browsers and the CDN fetch it fresh
   let cities = [];
   let pins = { cities: [], pins: [] };
   let places = null;
@@ -126,16 +126,21 @@
       paint: { 'circle-color': '#e8b25a', 'circle-radius': 6.5, 'circle-stroke-color': '#1b1713', 'circle-stroke-width': 2 } });
     // places through time: a spot with an old photo is gold, one with only recent photos is pale
     map.addSource('spots', { type: 'geojson', data: EMPTY, cluster: true, clusterRadius: 26, clusterMaxZoom: 14 });
+    map.addSource('spots1', { type: 'geojson', data: EMPTY });   // one photo alone: not counted in the groups seen from afar
     map.addLayer({ id: 'spot-cluster', type: 'circle', source: 'spots', filter: ['has', 'point_count'], minzoom: 9,
       paint: { 'circle-color': 'rgba(27,23,19,0.82)', 'circle-stroke-color': '#efe3cc', 'circle-stroke-width': 1.5,
         'circle-radius': ['step', ['get', 'point_count'], 9, 10, 12, 50, 16] } });
     map.addLayer({ id: 'spot-n', type: 'symbol', source: 'spots', filter: ['has', 'point_count'], minzoom: 9,
       layout: { 'text-field': ['get', 'point_count_abbreviated'], 'text-font': ['Noto Sans Bold'], 'text-size': 10, 'text-allow-overlap': true },
       paint: { 'text-color': '#efe3cc' } });
+    // a place seen in several periods: a full dot, larger the more periods; one photo alone: a small ring, close up only
     map.addLayer({ id: 'spot', type: 'circle', source: 'spots', filter: ['!', ['has', 'point_count']], minzoom: 9,
       paint: { 'circle-color': ['case', ['<', ['get', 'o'], 1960], '#e8b25a', '#efe3cc'],
-        'circle-radius': ['interpolate', ['linear'], ['get', 'n'], 1, 4.5, 12, 7, 40, 9],
+        'circle-radius': ['interpolate', ['linear'], ['get', 'p'], 1, 5, 2, 6.5, 4, 9],
         'circle-stroke-color': '#1b1713', 'circle-stroke-width': 1.6 } });
+    map.addLayer({ id: 'spot1', type: 'circle', source: 'spots1', minzoom: 14.5,
+      paint: { 'circle-color': 'rgba(27,23,19,0.35)', 'circle-radius': 4,
+        'circle-stroke-color': ['case', ['<', ['get', 'o'], 1960], '#e8b25a', '#efe3cc'], 'circle-stroke-width': 1.5 } });
     // landmarks: every photo that shows them, from any angle and any year; named on the map
     map.addSource('lms', { type: 'geojson', data: EMPTY });
     map.addLayer({ id: 'lm', type: 'circle', source: 'lms', minzoom: 10,
@@ -170,7 +175,7 @@
   map.touchZoomRotate.disableRotation();
   map.dragRotate.disable();
 
-  const LAYERS = ['city-dots', 'clusters', 'pin', 'spot-cluster', 'spot', 'lm'];
+  const LAYERS = ['city-dots', 'clusters', 'pin', 'spot-cluster', 'spot', 'spot1', 'lm'];
   function focusAt(lat, lon) {
     const src = map.getSource('focus');
     if (src) src.setData(lat == null ? { type: 'FeatureCollection', features: [] } : { type: 'Feature', geometry: { type: 'Point', coordinates: [lon, lat] } });
@@ -185,8 +190,10 @@
     const put = () => {
       map.getSource('lms').setData({ type: 'FeatureCollection', features: [...tlPlaces.entries()].flatMap(([city, list]) => list.map((x) =>
         ({ type: 'Feature', properties: { c: city, id: x.id, n: x.n, name: x[lang] || x.tr }, geometry: { type: 'Point', coordinates: [x.lon, x.lat] } }))) });
-      map.getSource('spots').setData({ type: 'FeatureCollection', features: [...tlCells.entries()].flatMap(([city, cells]) => cells.map(([id, lat, lon, n, o, , tile]) =>
-        ({ type: 'Feature', properties: { c: city, id, t: tile, n, o }, geometry: { type: 'Point', coordinates: [lon, lat] } }))) });
+      const feats = [...tlCells.entries()].flatMap(([city, cells]) => cells.map(([id, lat, lon, n, o, p, tile]) =>
+        ({ type: 'Feature', properties: { c: city, id, t: tile, n, o, p }, geometry: { type: 'Point', coordinates: [lon, lat] } })));
+      map.getSource('spots').setData({ type: 'FeatureCollection', features: feats.filter((f) => f.properties.n > 1) });
+      map.getSource('spots1').setData({ type: 'FeatureCollection', features: feats.filter((f) => f.properties.n === 1) });
       map.getSource('cities').setData({ type: 'FeatureCollection', features: cities.map((c) => ({ type: 'Feature', properties: { slug: c.slug, n: c.n }, geometry: { type: 'Point', coordinates: [c.lon, c.lat] } })) });
       map.getSource('pins').setData({ type: 'FeatureCollection', features: pins.pins.filter(([, , ci]) => !tlCells.has(pins.cities[ci])).map(([lat, lon, ci, pi, d]) => ({ type: 'Feature', properties: { c: pins.cities[ci], i: pi, d: d ?? -1 }, geometry: { type: 'Point', coordinates: [lon, lat] } })) });
     };
@@ -337,7 +344,7 @@
     const cluster = hits.find((f) => f.layer.id === 'clusters');
     const pin = hits.find((f) => f.layer.id === 'pin');
     const dot = hits.find((f) => f.layer.id === 'city-dots');
-    const spot = hits.find((f) => f.layer.id === 'spot'), group = hits.find((f) => f.layer.id === 'spot-cluster');
+    const spot = hits.find((f) => f.layer.id === 'spot' || f.layer.id === 'spot1'), group = hits.find((f) => f.layer.id === 'spot-cluster');
     const lm = hits.find((f) => f.layer.id === 'lm');
     if (lm) { await openLandmark(lm.properties.c, lm.properties.id); return; }
     if (spot) { await openSpot(spot.properties.c, spot.properties.t, spot.properties.id); return; }

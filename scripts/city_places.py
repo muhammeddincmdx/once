@@ -179,21 +179,9 @@ def main(city: str) -> None:
         index.append({"id": x["id"], "tr": x["tr"] or x["en"] or x["cat"], "en": x["en"] or x["tr"] or x["cat"], "lat": round(x["lat"], 6),
                       "lon": round(x["lon"], 6), "n": len(rows), "from": rows[0]["y"], "to": rows[-1]["y"], "hero": hero["th"]})
     index.sort(key=lambda x: -x["n"])
-    # a spot whose photos are filed under a landmark takes the landmark's name: the photo shows it, wherever it was taken
-    of = defaultdict(list)
-    for x in lms:
-        if x["id"] in NOT_A_LANDMARK:
-            continue
-        for r in rows_by[x["id"]]:
-            of[r["src"]].append(x)
-    for tile in (h.PUB / "t" / city).glob("*_*.json"):
-        spots = json.loads(tile.read_text("utf-8"))
-        for sp in spots:
-            hits = [x for v in sp["views"] for p in v for x in of.get(p["src"], [])]
-            if hits:
-                best = max(hits, key=lambda x: (sum(1 for y in hits if y is x), -x["size"]))
-                sp["name"] = {"tr": best["tr"] or best["en"] or best["cat"], "en": best["en"] or best["tr"] or best["cat"]}
-        tile.write_text(json.dumps(spots, ensure_ascii=False, separators=(",", ":")), "utf-8")
+    # the photos on a landmark's page: city_build.py leaves them out of the spots
+    on = sorted({r["title"] for x in lms if x["id"] not in NOT_A_LANDMARK for r in rows_by[x["id"]] if r["title"] in known and cb.worth(r, known)})
+    (base / "in_landmarks.json").write_text(json.dumps(on, ensure_ascii=False), "utf-8")
     (h.PUB / "t" / city / "places.json").write_text(json.dumps(index, ensure_ascii=False, separators=(",", ":")), "utf-8")
     print(f"  {city}: {len(index)} landmarks, {sum(x['n'] for x in index)} photos", flush=True)
 

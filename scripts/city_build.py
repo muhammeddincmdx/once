@@ -40,7 +40,8 @@ RECENT = 1990        # older photos are all kept
 PER_PERIOD = 3       # newer: at most this many per cell and period
 PERIODS = [(1990, 2004), (2005, 2012), (2013, 2018), (2019, 2026)]
 TILE_Z = 15          # spots are stored by web-map tile at this zoom (about 1.2 km across in İstanbul)
-SAME_VIEW = 0.86     # CLIP likeness above which two photos show the same view
+SAME_VIEW = 0.80     # CLIP likeness above which two photos show the same view, a step to the side or not
+NEAR_VIEW = 0.20     # km: photos of one view are taken within this distance of each other
 
 NOT_PLACE_WORDS = re.compile(
     # the plain cases only; CLIP sees the rest. Not "museum" (Hagia Sophia Museum from outside), not "tram" (İstiklal)
@@ -208,37 +209,69 @@ def views(rs: list[dict], known: dict) -> list[list[dict]]:
     return sorted((g[1] for g in groups), key=lambda g: (-len({period(r["y"]) for r in g}), -len(g)))
 
 
+def spots(rows: list[dict], known: dict) -> list[list[dict]]:
+    """Photos grouped by what they show: each joins the most alike view taken within NEAR_VIEW, if alike enough,
+    whichever 60 m square it fell in; oldest first, so a view grows from its oldest photo."""
+    import numpy as np
+    step = NEAR_VIEW * 1000 / 111320
+    grid, groups = defaultdict(list), []
+    for r in sorted(rows, key=lambda r: r["y"]):
+        v = known[r["title"]][1].astype(np.float32)
+        gx, gy = int(r["lat"] // step), int(r["lon"] // (step / math.cos(math.radians(r["lat"]))))
+        near = [g for dx in (-1, 0, 1) for dy in (-1, 0, 1) for g in grid[(gx + dx, gy + dy)]
+                if haversine(g["lat"], g["lon"], r["lat"], r["lon"]) <= NEAR_VIEW]
+        best = max(near, key=lambda g: float(g["mean"] @ v), default=None)
+        if best is not None and float(best["mean"] @ v) >= SAME_VIEW:
+            best["rows"].append(r)
+            m = best["mean"] * (len(best["rows"]) - 1) + v
+            best["mean"] = m / np.linalg.norm(m)
+        else:
+            g = {"mean": v, "rows": [r], "lat": r["lat"], "lon": r["lon"]}
+            grid[(gx, gy)].append(g)
+            groups.append(g)
+    return [g["rows"] for g in groups]
+
+
+def haversine(a_lat, a_lon, b_lat, b_lon) -> float:
+    x = math.radians(b_lon - a_lon) * math.cos(math.radians((a_lat + b_lat) / 2))
+    return 6371 * math.hypot(x, math.radians(b_lat - a_lat))
+
+
 def main(city: str) -> None:
     rows = thin(candidates(city))
     print(f"  {len(rows)} photos after the first cut", flush=True)
     known = look(city, rows)
     rows = [r for r in rows if r["title"] in known and (r.get("checked") or worth(r, known))]
-    print(f"  {len(rows)} photos are views of places", flush=True)
-    cells = defaultdict(list)
-    for r in rows:
-        cells[r["cell"]].append(r)
+    # what a landmark's page already shows is not repeated as a spot of its own (city_places.py runs first)
+    shown = h.CACHE / city / "in_landmarks.json"
+    if shown.exists():
+        on = set(json.loads(shown.read_text("utf-8")))
+        rows = [r for r in rows if r["title"] not in on]
+    print(f"  {len(rows)} photos are views of places, not on a landmark's page", flush=True)
     out = h.PUB / "t" / city
     out.mkdir(parents=True, exist_ok=True)
     for old in out.glob("*_*.json"):   # tiles of an earlier build
         old.unlink()
     tiles = defaultdict(list)
-    index = []
-    for c, rs in cells.items():
-        lat = sum(r["lat"] for r in rs) / len(rs)
-        lon = sum(r["lon"] for r in rs) / len(rs)
+    index, ids = [], set()
+    for rs in spots(rows, known):
+        lat = sorted(r["lat"] for r in rs)[len(rs) // 2]
+        lon = sorted(r["lon"] for r in rs)[len(rs) // 2]
         tx, ty = merc(lat, lon, TILE_Z)
-        vs = views(rs, known)
-        spot = {"id": f"{c[0]}_{c[1]}", "lat": round(lat, 6), "lon": round(lon, 6),
+        sid = f"{int(lat * 1e5)}_{int(lon * 1e5)}"
+        while sid in ids:
+            sid = sid.rsplit("_", 1)[0] + "_" + str(int(sid.rsplit("_", 1)[1]) + 1)
+        ids.add(sid)
+        spot = {"id": sid, "lat": round(lat, 6), "lon": round(lon, 6),
                 "views": [[{k: r[k] for k in ("y", "th", "by", "lic", "src", "name", "lat", "lon", "dir") if r.get(k) is not None}
-                           for r in sorted(v, key=lambda r: r["y"])] for v in vs]}
+                           for r in sorted(rs, key=lambda r: r["y"])]]}
         tiles[f"{tx}_{ty}"].append(spot)
-        oldest = min(r["y"] for r in rs)
-        span = len({period(r["y"]) for v in vs[:1] for r in v})
-        index.append([spot["id"], spot["lat"], spot["lon"], len(rs), oldest, span, f"{tx}_{ty}"])
-    for t, spots in tiles.items():
-        (out / f"{t}.json").write_text(json.dumps(spots, ensure_ascii=False, separators=(",", ":")), "utf-8")
+        index.append([sid, spot["lat"], spot["lon"], len(rs), min(r["y"] for r in rs), len({period(r["y"]) for r in rs}), f"{tx}_{ty}"])
+    for t, sp in tiles.items():
+        (out / f"{t}.json").write_text(json.dumps(sp, ensure_ascii=False, separators=(",", ":")), "utf-8")
     (out / "cells.json").write_text(json.dumps(index, separators=(",", ":")), "utf-8")
-    print(f"  {city}: {len(index)} spots in {len(tiles)} tiles, {len(rows)} photos", flush=True)
+    single = sum(1 for x in index if x[3] == 1)
+    print(f"  {city}: {len(index)} spots ({single} with one photo) in {len(tiles)} tiles, {len(rows)} photos", flush=True)
 
 
 if __name__ == "__main__":
