@@ -239,7 +239,7 @@
       return;
     }
     $('grid').innerHTML = list.slice(0, view.shown).map((x, k) => {
-      const yr = x.p.y ? x.p.y : x.p.dec;
+      const yr = x.p.y ? yearLabel(x.p) : x.p.dec;
       return `<button data-k="${k}"><img loading="lazy" src="${esc(thumb(x.p.th, 330))}" alt="${esc(x.p.name)}" /><span><b>${esc(yr)}</b>${esc(caption(x))}</span></button>`;
     }).join('');
     $('more').hidden = list.length <= view.shown;
@@ -387,6 +387,9 @@
       .then(() => fetch(`/data/t/${c}/places.json?${DATA_V}`)).then((r) => (r && r.ok ? r.json() : null))
       .then((list) => { if (list) tlPlaces.set(c, list); }).catch(() => {})));
   }
+  // a photo dated only by the decade its studio worked in reads as that decade: "1890s", in Turkish "1890'lar"
+  const TR_DEC = { 0: "'ler", 1: "'lar", 2: "'ler", 3: "'lar", 4: "'lar", 5: "'ler", 6: "'lar", 7: "'ler", 8: "'ler", 9: "'lar" };
+  const yearLabel = (p) => (p.c ? (lang === 'tr' ? `${p.y}${TR_DEC[Math.floor(p.y / 10) % 10]}` : `${p.y}s`) : String(p.y));
   // a camera's file name says nothing ("IMG_2041", "DSC01234", "20150812_101112"): name the spot after the nearest known place
   const CAMERA_NAME = /^(img|dsc|dscn|dscf|p[0-9]{3,}|pict|photo|foto|gopr|dji|[0-9]{6,})[ _-]?[0-9]/i;
   // a file name rather than a title: catalogue numbers, underscores, "(3)"
@@ -470,12 +473,12 @@
     next.onerror = next.onload;
     next.alt = looksRaw(pretty(p.name)) ? $('st-name').textContent : pretty(p.name);
     next.src = ready() ? full : small;
-    $('st-year').textContent = p.y;
+    $('st-year').textContent = yearLabel(p);
     $('st-credit').innerHTML = credit(p);
     $('st-count').textContent = `${tl.k + 1} / ${list.length}`;
     const at = (y) => ((Math.max(TL_FROM, y) - TL_FROM) / (TL_TO - TL_FROM)) * 100;
     $('st-track').innerHTML = [1850, 1900, 1950, 2000].map((y) => `<span class="st-tick" style="left:${at(y)}%">${y}</span>`).join('') +
-      list.map((x, k) => `<button class="st-dot${k === tl.k ? ' on' : ''}${x.y < 1960 ? ' old' : ''}" data-k="${k}" style="left:${at(x.y)}%" aria-label="${x.y}"></button>`).join('');
+      list.map((x, k) => `<button class="st-dot${k === tl.k ? ' on' : ''}${x.y < 1960 ? ' old' : ''}" data-k="${k}" style="left:${at(x.y + (x.c ? 5 : 0))}%" aria-label="${yearLabel(x)}"></button>`).join('');
     $('st-track').classList.toggle('dense', list.length > 24);
     $('st-prev').disabled = tl.k === 0;
     $('st-next').disabled = tl.k === list.length - 1;
