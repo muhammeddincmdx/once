@@ -259,7 +259,7 @@ body.staged .bar, body.staged .credit { display: none; }
 .st-title small { display: block; font-size: .68rem; font-weight: 700; letter-spacing: .14em; text-transform: uppercase; color: var(--pin); }
 .st-title h2 { margin: 1px 0 0; font: 400 1.55rem/1.15 var(--display); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-shadow: 0 2px 16px rgba(0,0,0,.5); }
 .st-year { flex: none; min-width: 3.4ch; font: 400 2rem/1 var(--display); letter-spacing: -.01em; text-align: center; font-variant-numeric: lining-nums; }
-.st-title .st-credit { text-transform: none; letter-spacing: 0; font-weight: 400; }
+.st-title .st-credit { text-transform: none; letter-spacing: 0; font-weight: 400; color: rgba(255,255,255,.62); }
 .st-credit { display: block; margin-top: 2px; color: rgba(255,255,255,.6); font-size: .74rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .st-credit a { color: inherit; }
 .st-views { position: absolute; z-index: 3; top: calc(78px + var(--safe-t)); left: 50%; transform: translateX(-50%); display: flex; gap: 6px; max-width: calc(100% - 40px); overflow-x: auto; scrollbar-width: none; }
