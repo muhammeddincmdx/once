@@ -7,11 +7,17 @@
 After each city, public/data/t/index.json lists the cities that have a timeline (name, centre, number of photos), which
 is what the site loads. A city that fails is logged and skipped; the next one goes on. Run it as a detached process: a
 large city takes an hour or more.
+
+Progress goes to admin.mdworks.dev ("Running jobs"), a bar per city, read from each step's log every 20 seconds. The
+token is in cache/progress_token (not in git); its hash is in the admin database's job_tokens table.
 """
 import json
+import re
 import subprocess
 import sys
+import threading
 import time
+import urllib.request
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -19,6 +25,31 @@ sys.path.insert(0, str(ROOT / "scripts"))
 import city_harvest as ch  # noqa: E402
 
 LOG = ROOT / "cache" / "build_cities.log"
+TOKEN = ROOT / "cache" / "progress_token"
+JOB = "once-cities"
+# each step's share of a city's bar, and how to read its progress from its log
+STEPS = {
+    "city_harvest.py": (0, 40, [(r"geo: (\d+) circles asked, (\d+) waiting", lambda a, b: 0.35 * a / max(1, a + b)),
+                                (r"info: (\d+) / (\d+)", lambda a, b: 0.35 + 0.65 * min(1, a / max(1, b)))]),
+    "city_places.py": (40, 80, [(r"info: (\d+) / (\d+)", lambda a, b: 0.4 * min(1, a / max(1, b))),
+                                (r"look: (\d+) / (\d+)", lambda a, b: 0.4 + 0.6 * min(1, a / max(1, b)))]),
+    "city_build.py": (80, 99, [(r"look: (\d+) / (\d+)", lambda a, b: min(1, a / max(1, b)))]),
+}
+STAGE = {"city_harvest.py": "collecting photos", "city_places.py": "landmarks", "city_build.py": "map spots"}
+
+
+def report(city, stage, pct, detail=""):
+    """Tell the admin dashboard; never stops the build when the network or the dashboard is down."""
+    if not TOKEN.exists():
+        return
+    body = json.dumps({"job": JOB, "item": city, "name": ch.NAMES.get(city, city), "stage": stage, "pct": round(pct, 1), "detail": detail}).encode()
+    try:
+        req = urllib.request.Request("https://admin.mdworks.dev/api/progress", data=body, method="POST",
+                                     headers={"Content-Type": "application/json", "X-Progress-Token": TOKEN.read_text().strip(),
+                                              "User-Agent": "once-build-cities"})
+        urllib.request.urlopen(req, timeout=15).read()
+    except Exception:
+        pass
 
 
 def log(msg):
@@ -28,11 +59,32 @@ def log(msg):
         f.write(line + "\n")
 
 
+def watch(script, city, out, stop):
+    """While a step runs: read the newest progress line of its log and report the city's bar."""
+    lo, hi, pats = STEPS[script]
+    while not stop.wait(20):
+        try:
+            text = out.read_text("utf-8", errors="replace")[-4000:]
+        except OSError:
+            continue
+        frac, detail = 0.0, ""
+        for pat, f in pats:
+            hits = re.findall(pat, text)
+            if hits:
+                a, b = map(int, hits[-1])
+                frac, detail = f(a, b), f"{a:,} / {b:,}" if "info" in pat or "look" in pat else f"{a:,} areas searched"
+        report(city, STAGE[script], lo + (hi - lo) * frac, detail)
+
+
 def run(script, city):
     out = ROOT / "cache" / city / f"{script.rsplit('.', 1)[0]}.log"
     out.parent.mkdir(parents=True, exist_ok=True)
+    report(city, STAGE[script], STEPS[script][0])
+    stop = threading.Event()
+    threading.Thread(target=watch, args=(script, city, out, stop), daemon=True).start()
     with out.open("w", encoding="utf-8") as f:
         r = subprocess.run([sys.executable, "-u", f"scripts/{script}", city], cwd=ROOT, stdout=f, stderr=subprocess.STDOUT)
+    stop.set()
     tail = out.read_text("utf-8", errors="replace").strip().splitlines()[-1:] or [""]
     if r.returncode:
         raise RuntimeError(f"{script} failed: {tail[0]}")
@@ -59,6 +111,9 @@ def index():
 
 
 def main(cities):
+    for city in cities:   # the whole list on the dashboard from the start
+        if city in ch.AREAS:
+            report(city, "waiting", 0)
     for city in cities:
         if city not in ch.AREAS:
             log(f"{city}: no area in city_harvest.AREAS, skipped")
@@ -68,13 +123,21 @@ def main(cities):
             log(f"{city}: harvest")
             run("city_harvest.py", city)
             log(f"{city}: landmarks")
-            log(f"{city}:   {run('city_places.py', city)}")
+            places = run('city_places.py', city)
+            log(f"{city}:   {places}")
             log(f"{city}: spots")
-            log(f"{city}:   {run('city_build.py', city)}")
+            spots = run('city_build.py', city)
+            log(f"{city}:   {spots}")
         except Exception as e:   # one city's trouble does not stop the others
             log(f"{city}: FAILED {e}")
+            report(city, "failed", 0, str(e)[:180])
             continue
-        log(f"{city}: done in {round((time.time() - start) / 60)} min")
+        mins = round((time.time() - start) / 60)
+        log(f"{city}: done in {mins} min")
+        m = re.search(r"(\d+) landmarks, (\d+) photos", places)
+        n = re.search(r"(\d+) spots", spots)
+        report(city, "done", 100, ", ".join(x for x in [f"{m.group(1)} landmarks, {m.group(2)} photos" if m else "",
+                                                          f"{n.group(1)} map spots" if n else "", f"{mins} min"] if x))
         subprocess.run([sys.executable, "-u", "scripts/stereo.py"], cwd=ROOT, capture_output=True)
         log(f"index: {len(index())} cities")
     log("all done")
