@@ -48,6 +48,8 @@ SPARQL = """SELECT ?item ?cat ?loc ?type ?tr ?en WHERE {
 NOT_A_LANDMARK = h.NOT_LANDMARK | {
     "Q123705", "Q2983893", "Q17051044", "Q3957", "Q1147395", "Q2460358", "Q702492", "Q1907114", "Q13410441",
     "Q18340550", "Q4167836", "Q13406463", "Q406", "Q534799", "Q484652", "Q245065", "Q596850",
+    # a strait, roads, a tram line, creeks, islands, quarters and ports: their photos are views of many places, not of one
+    "Q35958", "Q1548026", "Q6389586", "Q6027425", "Q735550", "Q1226625", "Q6087362", "Q1258837", "Q6072820", "Q7231152", "Q7231163",
 }
 # landmarks only when much photographed: Kız Kulesi is also a restaurant, Sirkeci a terminus; a metro stop, a shop,
 # a single grave or a sports hall is not, and its few photos are of events and interiors
@@ -154,6 +156,10 @@ def names(lms: list[dict], city: str) -> dict[str, list[str]]:
     return out
 
 
+FROM_NEAR = re.compile(r"\b(pris[e]? d(e(puis)?)?|vu[e]? d(e(puis)?)?|depuis|from|seen from|view from|vom|von der|gezien vanaf|vanaf|"
+                       r"près de|pres de|nabij|bij de|near|beside|next to|bei|dans le quartier de|in the quarter of|quartier)\W*(la |le |l'|the |de |du )?\W*$", re.I)
+
+
 def named(rows: list[dict], lms: list[dict], city: str) -> dict[str, list[str]]:
     """Photos without a place (the city's period categories) given to the landmark their caption names; when several
     are named, the longest name wins (the "Galata Bridge" over "Galata")."""
@@ -165,9 +171,11 @@ def named(rows: list[dict], lms: list[dict], city: str) -> dict[str, list[str]]:
     out = defaultdict(list)
     for r in rows:
         text = " ".join([r["title"][5:].rsplit(".", 1)[0], r.get("name", ""), r.get("desc", "")[:240]])
-        hit = next((q for _, q, pat in pats if pat.search(text)), None)
-        if hit:
-            out[hit].append(r["title"])
+        m = next(((q, pm) for _, q, pat in pats for pm in [pat.search(text)] if pm), None)
+        # the place must be what the photo shows: "Panorama de Constantinople pris de la tour de Galata" is a view from the
+        # tower, "Fontaine de Selim III près de Ste Sophie" a fountain beside the church
+        if m and not FROM_NEAR.search(text[max(0, m[1].start() - 28):m[1].start()]):
+            out[m[0]].append(r["title"])
     return out
 
 
@@ -240,6 +248,33 @@ def main(city: str) -> None:
             x["files"] = list(dict.fromkeys(x["files"] + by.get(x["id"], [])))
         print(f"  {sum(len(v) for v in by.values())} photos without a place given to {len(by)} landmarks by name", flush=True)
 
+    # the old studios' and albums' work (Sébah & Joaillier, Abdullah Frères, Robertson, Berggren, Gallica's albums), most of it
+    # never filed under a place: to the landmark its caption names, like the period photos above. A photo with no date of its
+    # own gets the decade its studio worked in, and is shown as that decade ("1890s"), not as a year.
+    key = next((k for k in h.EXTRA if h.slug(k) == city), None)
+    if key:
+        lst = base / "collections.json"
+        if not lst.exists():
+            lst.write_text(json.dumps(h.collect_extra(key), ensure_ascii=False), "utf-8")
+        files = json.loads(lst.read_text("utf-8"))
+        col = base / "info_collections.jsonl"
+        ch.info(city, {f["title"]: [None, None] for f in files}, col)   # resumes
+        dec_of = {f["title"]: f.get("dec") or "" for f in files}
+        elsewhere = re.compile(h.EXTRA[key]["not"], re.I)
+        crows = []
+        for line in col.read_text("utf-8").splitlines():
+            r = json.loads(line)
+            if not r.get("y") and dec_of.get(r["title"]):
+                r["y"], r["circa"] = int(dec_of[r["title"]][:4]), True
+            if elsewhere.search(" ".join([r["title"], r.get("name", ""), r.get("desc", "")[:240], r.get("cats", "")[:300]])):
+                continue
+            info.setdefault(r["title"], r)
+            crows.append(r)
+        by = named(crows, [x for x in lms if x["id"] not in NOT_A_LANDMARK], city)
+        for x in lms:
+            x["files"] = list(dict.fromkeys(x["files"] + by.get(x["id"], [])))
+        print(f"  {sum(len(v) for v in by.values())} photos of the old studios and albums given to {len(by)} landmarks by name", flush=True)
+
     # the same checks as the spots: licence, year, size, words; then CLIP
     rows_by = {}
     for x in lms:
@@ -258,7 +293,7 @@ def main(city: str) -> None:
                 continue
             rows.append({"title": t, "y": y, "th": r["th"], "lic": r["lic"], "by": r.get("by") or "Unknown", "src": r["src"],
                          "name": r.get("name") or t[5:].rsplit(".", 1)[0], "w": r["w"], "h": r["h"],
-                         **({"lat": r["lat"], "lon": r["lon"]} if r.get("lat") else {})})
+                         **({"lat": r["lat"], "lon": r["lon"]} if r.get("lat") else {}), **({"c": 1} if r.get("circa") else {})})
         # all old photos; of each newer period the largest few
         by = defaultdict(list)
         for r in rows:
@@ -285,7 +320,7 @@ def main(city: str) -> None:
         if len({cb.period(r["y"]) for r in rows}) < MIN_PERIODS or len(rows) < 4:
             continue
         rows.sort(key=lambda r: r["y"])
-        (out / f"{x['id']}.json").write_text(json.dumps([{k: r[k] for k in ("y", "th", "by", "lic", "src", "name", "lat", "lon") if k in r} for r in rows],
+        (out / f"{x['id']}.json").write_text(json.dumps([{k: r[k] for k in ("y", "c", "th", "by", "lic", "src", "name", "lat", "lon") if k in r} for r in rows],
                                                        ensure_ascii=False, separators=(",", ":")), "utf-8")
         hero = next((r for r in rows if r["y"] < 1930 and r["w"] > r["h"]), rows[0])
         index.append({"id": x["id"], "tr": x["tr"] or x["en"] or x["cat"], "en": x["en"] or x["tr"] or x["cat"], "lat": round(x["lat"], 6),

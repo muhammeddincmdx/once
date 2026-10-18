@@ -2,7 +2,7 @@
 cut out of its mount. The cropped copies are served from public/img/stereo/; the credit still points at the
 original on Commons. Which photos are stereo cards was decided by eye and is listed in data/stereo.json.
 
-    python scripts/stereo.py
+    python scripts/stereo.py        (after city_places.py)
 """
 
 from __future__ import annotations
@@ -10,6 +10,7 @@ from __future__ import annotations
 import hashlib
 import json
 import sys
+import urllib.parse
 import urllib.request
 from io import BytesIO
 from pathlib import Path
@@ -74,6 +75,27 @@ def main() -> None:
             p["w"], p["h"] = img.size
             changed = True
             done += 1
+        if changed:
+            f.write_text(json.dumps(photos, ensure_ascii=False, separators=(",", ":")), "utf-8")
+    # the landmark pages (city_places.py writes them anew on every build, so this runs after it); a card cropped for the
+    # city files is reused
+    for f in (h.PUB / "t").glob("*/p/*.json"):
+        photos = json.loads(f.read_text("utf-8"))
+        changed = False
+        for p in photos:
+            if p["th"].startswith("/img/") or "File:" not in p.get("src", ""):
+                continue
+            title = "File:" + urllib.parse.unquote(p["src"].split("File:", 1)[1]).replace("_", " ")
+            if title not in titles:
+                continue
+            name = hashlib.md5(title.encode("utf-8")).hexdigest()[:12] + ".jpg"
+            if not (OUT / name).exists():
+                from PIL import Image
+                data = urllib.request.urlopen(urllib.request.Request(p["th"], headers=h.UA), timeout=60).read()
+                crop_left(Image.open(BytesIO(data)).convert("RGB")).save(OUT / name, quality=86)
+                done += 1
+            p["th"] = f"/img/stereo/{name}"
+            changed = True
         if changed:
             f.write_text(json.dumps(photos, ensure_ascii=False, separators=(",", ":")), "utf-8")
     print(f"{done} stereo cards cropped", flush=True)

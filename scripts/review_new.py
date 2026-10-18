@@ -24,6 +24,11 @@ def committed(city):
     return out
 
 
+def local(th):
+    """Stereo crops live with the site: show them from the folder."""
+    return (ROOT / "public").as_uri() + th if th.startswith("/") else th
+
+
 def main(city):
     before = committed(city)
     places = {p["id"]: p for p in json.loads((ROOT / "public/data/t" / city / "places.json").read_text("utf-8"))}
@@ -38,7 +43,7 @@ def main(city):
         old.unlink()
     for i in range(0, len(new), 40):
         tiles = "".join(
-            f'<figure><img src="{html.escape(p["th"].replace("/960px-", "/330px-"))}"><figcaption><b>{n + 1 + i}. {html.escape(lm)}</b> · '
+            f'<figure><img src="{html.escape(local(p["th"]).replace("/960px-", "/330px-"))}"><figcaption><b>{n + 1 + i}. {html.escape(lm)}</b> · '
             f'{p["y"]}{"s" if p.get("c") else ""}<br>{html.escape(p.get("name", "")[:90])}</figcaption></figure>'
             for n, (lm, p) in enumerate(new[i:i + 40]))
         (out / f"sheet-{i // 40 + 1:02d}.html").write_text(
