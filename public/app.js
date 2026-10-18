@@ -26,7 +26,8 @@
       deep: 'Cities to walk', fewer: 'Fewer photos so far', areas: 'Quarters', compare: 'Compare with today', compareOff: 'Back to the old photo', pinnedN: (n) => `${n} photos on the map`,
       walks: 'Walk a city', keysHint: '← → to walk · space for auto', walk: 'Walk the city', walkHere: 'Walk from here', auto: 'Auto walk', pause: 'Pause', nextStop: 'Next stop', prevStop: 'Back', walkOn: 'Walk on',
       stopN: (n, all) => `stop ${n} of ${all}`, walkDone: 'You have seen every spot of this city.', noWalk: 'Too few photos with a known spot here to walk.',
-      hint: 'Gold dots are landmarks, pale dots streets: tap one and watch it change over the years.', panos: 'From above', unknownBy: 'unknown', allPhotos: 'All photos',
+      hint: 'Tap a city. Inside it, gold dots are places with old photos: tap one and watch it change over the years.', panos: 'From above', unknownBy: 'unknown', allPhotos: 'All photos',
+      map: 'Map', sideBySide: 'Side by side', copied: 'Link copied',
       today: 'Today', todayHere: 'Today here', satView: 'Satellite', mapView: 'Map', back: 'Back to the photo', then: 'Then', now: 'Now', lookingToday: 'Looking for recent photos of this place…', noToday: 'No recent photos of this spot on Wikimedia Commons yet.',
     },
     tr: {
@@ -48,7 +49,8 @@
       deep: 'Gezilecek şehirler', fewer: 'Henüz az fotoğraflı', areas: 'Semtler', compare: 'Bugünle karşılaştır', compareOff: 'Eski fotoğrafa dön', pinnedN: (n) => `${n} fotoğraf haritada`,
       walks: 'Bir şehri gez', keysHint: '← → ile yürü · boşluk: otomatik', walk: 'Şehri gez', walkHere: 'Buradan gez', auto: 'Otomatik gez', pause: 'Durdur', nextStop: 'Sonraki durak', prevStop: 'Geri', walkOn: 'Buradan yürü',
       stopN: (n, all) => `${all} noktadan ${n}.`, walkDone: 'Bu şehrin bütün noktalarını gezdin.', noWalk: 'Burada gezilecek kadar yeri belli fotoğraf yok.',
-      hint: 'Altın noktalar yapılar, açık renkliler sokaklar: birine dokun, yıllar içinde nasıl değiştiğini gör.', panos: 'Tepeden', unknownBy: 'bilinmiyor', allPhotos: 'Bütün fotoğraflar',
+      hint: 'Bir şehre dokun. İçeride altın noktalar eski fotoğrafı olan yerler: birine dokun, yıllar içinde nasıl değiştiğini gör.', panos: 'Tepeden', unknownBy: 'bilinmiyor', allPhotos: 'Bütün fotoğraflar',
+      map: 'Harita', sideBySide: 'Yan yana gör', copied: 'Bağlantı kopyalandı',
       today: 'Bugün', todayHere: 'Burası bugün', satView: 'Uydu', mapView: 'Harita', back: 'Fotoğrafa dön', then: 'O zaman', now: 'Şimdi', lookingToday: 'Buranın yeni fotoğrafları aranıyor…', noToday: "Wikimedia Commons'ta bu noktanın yeni fotoğrafı henüz yok.",
     },
   };
@@ -374,11 +376,11 @@
   map.on('mouseleave', 'spot', () => { map.getCanvas().style.cursor = ''; });
   map.on('mouseleave', 'pin', () => { map.getCanvas().style.cursor = ''; });
 
-  /* ---------- a spot through time: one view at a time, its photos from the oldest to today on a line of years ---------- */
+  /* ---------- a place through time, full screen: one photo at a time, its photos from the oldest to today on a line of years ---------- */
   const TL_CITIES = ['istanbul'];
   const TL_FROM = 1850, TL_TO = new Date().getFullYear();
   const tlCells = new Map(), tlTiles = new Map(), tlPlaces = new Map();
-  let tl = null;   // { city, tile, spot, v, k }
+  let tl = null;   // { city, spot: { views, lat, lon }, v, k, lm, pushed }
   async function loadTimelines() {
     await Promise.all(TL_CITIES.map((c) => fetch(`/data/t/${c}/cells.json?${DATA_V}`).then((r) => (r.ok ? r.json() : null))
       .then((cells) => { if (cells) tlCells.set(c, cells); }).catch(() => {})
@@ -387,6 +389,9 @@
   }
   // a camera's file name says nothing ("IMG_2041", "DSC01234", "20150812_101112"): name the spot after the nearest known place
   const CAMERA_NAME = /^(img|dsc|dscn|dscf|p[0-9]{3,}|pict|photo|foto|gopr|dji|[0-9]{6,})[ _-]?[0-9]/i;
+  // a file name rather than a title: catalogue numbers, underscores, "(3)"
+  const looksRaw = (n) => !n || CAMERA_NAME.test(n) || n.length > 60 ||
+    /\d{5,}|_|\(\d{1,3}\)\s*$|^(file|image|img)\b|\b\d{2,5}[a-z]\b|\b(?!1[89]\d\d\b|20[0-3]\d\b)\d{4}\b/i.test(n);
   async function spotName(s, city) {
     const named = s.views.flat().map((x) => pretty(x.name)).find((n) => n && !CAMERA_NAME.test(n) && n.length < 70);
     if (s.name) return s.name[lang] || s.name.tr;   // the landmark its photos are filed under
@@ -396,100 +401,136 @@
     const near = (places || []).map((p) => ({ p, d: km(s.lat, s.lon, p.lat, p.lon) })).filter((x) => x.d < 0.25).sort((a, b) => a.d - b.d)[0];
     return near ? near.p.n : named || (bySlug(city) || {}).name || '';
   }
-  async function openSpot(city, tile, id) {
+  async function openSpot(city, tile, id, fromRoute) {
     const key = `${city}/${tile}`;
     if (!tlTiles.has(key)) tlTiles.set(key, fetch(`/data/t/${city}/${tile}.json?${DATA_V}`).then((r) => r.json()).catch(() => []));
     const spot = (await tlTiles.get(key)).find((x) => x.id === id);
     if (!spot) return;
-    tl = { city, tile, spot, v: 0, k: 0 };
-    view = null;
-    const all = spot.views.flat(), ys = all.map((x) => x.y);
-    $('p-kicker').textContent = (bySlug(city) || {}).name || '';
-    $('p-title').textContent = await spotName(spot, city);
-    $('p-sub').textContent = `${t('photos', all.length)} · ${Math.min(...ys)}–${Math.max(...ys)}`;
-    ['decades', 'areas', 'grid', 'more', 'p-walk', 'p-note'].forEach((x) => { $(x).hidden = true; });
-    $('tl').hidden = false;
-    $('panel').hidden = false;
-    $('panel').classList.add('timeline');
-    renderTl();
-    focusAt(spot.lat, spot.lon);
-    history.replaceState(null, '', `#s=${city}/${tile}/${id}`);
+    openStage({ city, title: await spotName(spot, city), spot, hash: `#s=${city}/${tile}/${id}` }, fromRoute);
     mdHit('spot');
   }
-  function renderTl() {
-    const list = tl.spot.views[tl.v], p = list[tl.k];
-    const img = $('tl-img');
-    img.classList.add('fade');
-    img.onload = () => img.classList.remove('fade');
-    img.src = p.th;
-    img.alt = pretty(p.name);
-    $('tl-year').textContent = p.y;
-    $('tl-credit').innerHTML = credit(p);
-    const at = (y) => ((Math.max(TL_FROM, y) - TL_FROM) / (TL_TO - TL_FROM)) * 100;
-    $('tl-track').innerHTML = [1850, 1900, 1950, 2000].map((y) => `<span class="tl-tick" style="left:${at(y)}%">${y}</span>`).join('') +
-      list.map((x, k) => `<button class="tl-dot${k === tl.k ? ' on' : ''}${x.y < 1960 ? ' old' : ''}" data-k="${k}" style="left:${at(x.y)}%" aria-label="${x.y}"></button>`).join('');
-    $('tl-track').classList.toggle('dense', list.length > 20);   // many years: smaller marks, so they do not pile up
-    $('tl-prev').disabled = tl.k === 0;
-    $('tl-next').disabled = tl.k === list.length - 1;
-    const vs = tl.spot.views;
-    $('tl-views').innerHTML = vs.length > 1 ? vs.slice(0, 8).map((v, i) => {
-      const a = Math.min(...v.map((x) => x.y)), b = Math.max(...v.map((x) => x.y));
-      return `<button data-v="${i}"${i === tl.v ? ' class="on"' : ''}><img src="${esc(thumb(v[0].th, 120))}" alt="" loading="lazy" /><small>${a === b ? a : `${a}–${b}`}</small></button>`;
-    }).join('') : '';
-    $('tl-views').hidden = vs.length < 2;
-    new Image().src = (list[tl.k + 1] || {}).th || '';   // the next photo, ahead of time
-  }
-  function tlGo(k) {
-    const list = tl.spot.views[tl.v];
-    tl.k = Math.max(0, Math.min(list.length - 1, k));
-    renderTl();
-  }
-  $('tl-track').addEventListener('click', (e) => { const b = e.target.closest('[data-k]'); if (b) tlGo(+b.dataset.k); });
-  $('tl-prev').addEventListener('click', () => tlGo(tl.k - 1));
-  $('tl-next').addEventListener('click', () => tlGo(tl.k + 1));
-  $('tl-views').addEventListener('click', (e) => { const b = e.target.closest('[data-v]'); if (b) { tl.v = +b.dataset.v; tl.k = 0; renderTl(); } });
-  $('tl-img').addEventListener('click', () => { if (tl && !matchMedia('(pointer: coarse)').matches) tlGo(tl.k + 1 < tl.spot.views[tl.v].length ? tl.k + 1 : 0); });
-  async function openLandmark(city, id) {
+  async function openLandmark(city, id, fromRoute) {
     const x = (tlPlaces.get(city) || []).find((l) => l.id === id);
     if (!x) return;
     const photos = await fetch(`/data/t/${city}/p/${id}.json?${DATA_V}`).then((r) => r.json()).catch(() => []);
+    if (!photos.length) return;
     const items = photos.map((p, i) => ({ slug: city, i, lm: true, p: { ...p, dec: `${Math.floor(p.y / 10) * 10}s` } }));
-    openPanel({ kicker: (bySlug(city) || {}).name || '', title: x[lang] || x.tr, items, sub: `${t('photos', items.length)} · ${x.from}–${x.to}` });
-    view.lm = { city, id, lat: x.lat, lon: x.lon };
-    $('p-walk').hidden = true;
-    if (items.length) lmTimeline(items[0]);   // straight to the line of years, from the oldest; the photos side by side a tap away
-    focusAt(x.lat, x.lon);
-    history.replaceState(null, '', `#l=${city}/${id}`);
+    const lm = { city, id, x, items, lat: x.lat, lon: x.lon };
+    openStage({ city, title: x[lang] || x.tr, spot: { views: [items.map((it) => it.p)], lat: x.lat, lon: x.lon }, lm, hash: `#l=${city}/${id}` }, fromRoute);
     mdHit('landmark');
   }
-  function closeTl() { tl = null; $('tl').hidden = true; $('tl-back').hidden = true; $('panel').classList.remove('timeline'); }
-  // from a landmark's photos side by side to the one tapped, large, on the line of all its years; and back
-  function lmTimeline(item) {
-    const list = view.items.map((x) => x.p);
-    tl = { city: view.lm.city, spot: { views: [list], lat: view.lm.lat, lon: view.lm.lon }, v: 0, k: Math.max(0, list.indexOf(item.p)), lm: view };
-    ['decades', 'grid', 'more'].forEach((x) => { $(x).hidden = true; });
-    $('tl').hidden = false;
-    $('tl-back').hidden = false;
-    $('panel').classList.add('timeline');
+  // the photo takes the whole screen; the map waits behind it
+  function openStage({ city, title, spot, k = 0, lm = null, hash }, fromRoute) {
+    const pushed = !fromRoute && location.hash !== hash;
+    tl = { city, spot, v: 0, k, lm, pushed: pushed || (tl && tl.pushed) };
+    $('panel').hidden = true;
+    $('st-kicker').textContent = (bySlug(city) || {}).name || '';
+    $('st-name').textContent = title;
+    $('st-grid').hidden = !lm;
+    $('stage').hidden = false;
+    document.body.classList.add('staged');
+    renderTl();
+    focusAt(spot.lat, spot.lon);
+    if (pushed) history.pushState(null, '', hash); else if (location.hash !== hash) history.replaceState(null, '', hash);
+  }
+  function closeTl() { if (!tl) return; tl = null; $('stage').hidden = true; document.body.classList.remove('staged'); }
+  // "← Map": back to where the visitor was, the browser's back button doing the same
+  function leaveStage() {
+    if (!tl) return;
+    const pushed = tl.pushed;
+    closeTl();
+    if (pushed) history.back(); else history.replaceState(null, '', location.pathname);
+  }
+
+  // Two images take turns, so one photo fades into the next. A small copy shows at once and the sharp one replaces it as
+  // soon as it arrives; the photos on either side are fetched ahead, so moving along the years does not wait.
+  let stShown = 0, stSeq = 0;
+  function renderTl() {
+    const list = tl.spot.views[tl.v], p = list[tl.k];
+    const imgs = $('st-photo').querySelectorAll('img'), next = imgs[1 - stShown], cur = imgs[stShown], seq = ++stSeq;
+    const full = p.th, small = thumb(p.th, 330);
+    $('st-bg').style.backgroundImage = `url("${small}")`;
+    const spin = setTimeout(() => $('stage').classList.add('loading'), 300);
+    const sharp = new Image();
+    sharp.src = full;
+    const ready = () => sharp.complete && sharp.naturalWidth > 0;
+    next.onload = () => {
+      if (seq !== stSeq) return;
+      clearTimeout(spin);
+      $('stage').classList.remove('loading');
+      next.classList.add('in');
+      cur.classList.remove('in');
+      stShown = 1 - stShown;
+      next.onload = null;
+      if (next.getAttribute('src') !== full) {
+        const up = () => { if (seq === stSeq) next.src = full; };
+        if (ready()) up(); else sharp.onload = up;
+      }
+    };
+    next.onerror = next.onload;
+    next.alt = looksRaw(pretty(p.name)) ? $('st-name').textContent : pretty(p.name);
+    next.src = ready() ? full : small;
+    $('st-year').textContent = p.y;
+    $('st-credit').innerHTML = credit(p);
+    $('st-count').textContent = `${tl.k + 1} / ${list.length}`;
+    const at = (y) => ((Math.max(TL_FROM, y) - TL_FROM) / (TL_TO - TL_FROM)) * 100;
+    $('st-track').innerHTML = [1850, 1900, 1950, 2000].map((y) => `<span class="st-tick" style="left:${at(y)}%">${y}</span>`).join('') +
+      list.map((x, k) => `<button class="st-dot${k === tl.k ? ' on' : ''}${x.y < 1960 ? ' old' : ''}" data-k="${k}" style="left:${at(x.y)}%" aria-label="${x.y}"></button>`).join('');
+    $('st-track').classList.toggle('dense', list.length > 24);
+    $('st-prev').disabled = tl.k === 0;
+    $('st-next').disabled = tl.k === list.length - 1;
+    const vs = tl.spot.views;
+    $('st-views').innerHTML = vs.length > 1 ? vs.slice(0, 8).map((v, i) => {
+      const a = Math.min(...v.map((x) => x.y)), b = Math.max(...v.map((x) => x.y));
+      return `<button data-v="${i}"${i === tl.v ? ' class="on"' : ''}><img src="${esc(thumb(v[0].th, 120))}" alt="" loading="lazy" /><small>${a === b ? a : `${a}–${b}`}</small></button>`;
+    }).join('') : '';
+    $('st-views').hidden = vs.length < 2;
+    for (const i of [tl.k + 1, tl.k - 1, tl.k + 2]) if (list[i]) { new Image().src = list[i].th; new Image().src = thumb(list[i].th, 330); }
+  }
+  function tlGo(k) {
+    if (!tl) return;
+    const list = tl.spot.views[tl.v];
+    const n = Math.max(0, Math.min(list.length - 1, k));
+    if (n === tl.k) return;
+    tl.k = n;
     renderTl();
   }
-  $('tl-back').addEventListener('click', () => {
-    const v = tl && tl.lm;
-    closeTl();
-    if (!v) return;
-    view = v;
-    $('grid').hidden = false;
-    $('decades').hidden = false;
-    $('more').hidden = filtered().length <= view.shown;
+  $('st-track').addEventListener('click', (e) => { const b = e.target.closest('[data-k]'); if (b) tlGo(+b.dataset.k); });
+  $('st-prev').addEventListener('click', () => tl && tlGo(tl.k - 1));
+  $('st-next').addEventListener('click', () => tl && tlGo(tl.k + 1));
+  $('st-views').addEventListener('click', (e) => { const b = e.target.closest('[data-v]'); if (b && tl) { tl.v = +b.dataset.v; tl.k = 0; renderTl(); } });
+  $('st-photo').addEventListener('click', (e) => {
+    if (!tl || matchMedia('(pointer: coarse)').matches || !e.target.closest('img')) return;
+    tlGo(tl.k + 1 < tl.spot.views[tl.v].length ? tl.k + 1 : 0);
+  });
+  $('st-close').addEventListener('click', leaveStage);
+  // the photos side by side; a tap on one opens it here again
+  $('st-grid').addEventListener('click', () => {
+    if (!tl || !tl.lm) return;
+    const lm = tl.lm, pushed = tl.pushed;
+    openPanel({ kicker: (bySlug(lm.city) || {}).name || '', title: lm.x[lang] || lm.x.tr, items: lm.items, sub: `${t('photos', lm.items.length)} · ${lm.x.from}–${lm.x.to}` });
+    view.lm = lm;
+    view.pushed = pushed;
+    $('p-walk').hidden = true;
+  });
+  function lmTimeline(item) {
+    const lm = view.lm, list = lm.items.map((x) => x.p), pushed = view.pushed;
+    openStage({ city: lm.city, title: lm.x[lang] || lm.x.tr, spot: { views: [list], lat: lm.lat, lon: lm.lon }, k: Math.max(0, list.indexOf(item.p)), lm, hash: `#l=${lm.city}/${lm.id}` }, true);
+    tl.pushed = pushed;
+  }
+  $('st-share').addEventListener('click', async () => {
+    const url = location.href, title = `${$('st-name').textContent} · Once`;
+    if (navigator.share) { try { await navigator.share({ title, url }); } catch (e) { /* closed */ } return; }
+    try { await navigator.clipboard.writeText(url); toast(t('copied'), 2000); } catch (e) { /* no clipboard */ }
   });
   // on a phone the photo follows the finger: a swipe left is later, right is earlier
-  let swipeX = null;
-  $('tl-img').addEventListener('touchstart', (e) => { swipeX = e.touches[0].clientX; }, { passive: true });
-  $('tl-img').addEventListener('touchend', (e) => {
+  let swipeX = null, swipeY = null;
+  $('st-photo').addEventListener('touchstart', (e) => { swipeX = e.touches[0].clientX; swipeY = e.touches[0].clientY; }, { passive: true });
+  $('st-photo').addEventListener('touchend', (e) => {
     if (swipeX == null || !tl) return;
-    const dx = e.changedTouches[0].clientX - swipeX;
+    const dx = e.changedTouches[0].clientX - swipeX, dy = e.changedTouches[0].clientY - swipeY;
     swipeX = null;
-    if (Math.abs(dx) > 40) tlGo(tl.k + (dx < 0 ? 1 : -1));
+    if (Math.abs(dx) > 40 && Math.abs(dx) > Math.abs(dy)) tlGo(tl.k + (dx < 0 ? 1 : -1));
   });
 
   /* ---------- search ---------- */
@@ -568,7 +609,8 @@
   // some archives put a web address where the photographer's name goes: that is no name
   const byline = (by) => { by = String(by || '').replace(/^(.{3,}?)\1$/, '$1').trim(); return by0(by); };
   const by0 = (by) => (!by || /^unknown( author| photographer)?$|^anonymous$|^anonim$/i.test(by) || /https?:|www\.|\.(gov|org|com)\b/i.test(by) ? t('unknownBy') : by);
-  const credit = (p) => `${esc(t('by'))}: ${esc(byline(p.by))} · ${esc(p.lic)} · <a href="${esc(p.src)}" target="_blank" rel="noopener">${esc(t('on'))}</a>`;
+  const licName = (l) => (lang === 'tr' && /^public domain$/i.test(l || '') ? 'Kamu malı' : l);
+  const credit = (p) => `${esc(t('by'))}: ${esc(byline(p.by))} · ${esc(licName(p.lic))} · <a href="${esc(p.src)}" target="_blank" rel="noopener">${esc(t('on'))}</a>`;
 
   /* ---------- today: recent, freely licensed photos of the same spot from Wikimedia Commons ---------- */
   const FREE = /^(public domain|pd\b|cc0|cc[- ]by(-sa)?([- ][\d.]+)?)/i;
@@ -657,9 +699,10 @@
       return;
     }
     if (tl && $('viewer').hidden) {
+      if (e.target.closest && e.target.closest('input')) return;
       if (e.key === 'ArrowRight') tlGo(tl.k + 1);
       if (e.key === 'ArrowLeft') tlGo(tl.k - 1);
-      if (e.key === 'Escape') closePanel();
+      if (e.key === 'Escape') leaveStage();
       return;
     }
     if ($('viewer').hidden) { if (e.key === 'Escape' && !$('panel').hidden) closePanel(); return; }
@@ -708,7 +751,7 @@
     .replace(/\s{2,}/g, ' ').trim() || String(n || '');
   // survey titles like "Aanzicht" (view) or "Exterieur" say nothing: show the street, else the town
   const GENERIC = /^(aanzicht|exterieur|overzicht|zicht|gezicht|voorgevel|achtergevel|zijgevel|straatbeeld|panorama|view|vue|ansicht)\b/i;
-  const caption = (x) => x.p.place || (CAMERA_NAME.test(pretty(x.p.name)) ? ''   // "IMG_2041" says nothing: the year alone
+  const caption = (x) => (x.lm ? (looksRaw(pretty(x.p.name)) ? '' : pretty(x.p.name)) : null) ?? x.p.place ?? (CAMERA_NAME.test(pretty(x.p.name)) ? ''   // "IMG_2041" says nothing: the year alone
     : GENERIC.test(pretty(x.p.name)) ? ((bySlug(x.slug) || {}).name || pretty(x.p.name)) : pretty(x.p.name));
   function stopsOf(slug, data) {
     const stops = [];
@@ -955,6 +998,14 @@
     }
   }));
 
+  // the browser's back and forward buttons, and an address changed by hand
+  window.addEventListener('popstate', () => {
+    closeTl();
+    if (location.hash) { route(); return; }
+    if (!$('panel').hidden) { $('panel').hidden = true; view = null; }
+    focusAt(null);
+  });
+
   // shared links: #c=istanbul or #at=41.0086,28.9802
   async function route() {
     const h = location.hash.slice(1);
@@ -965,11 +1016,11 @@
     const lmk = h.match(/^l=([a-z0-9-]+)[/](Q[0-9]+)$/);
     if (lmk && tlPlaces.has(lmk[1])) {
       const x = tlPlaces.get(lmk[1]).find((l) => l.id === lmk[2]);
-      if (x) { await fly(x.lat, x.lon, 15); await openLandmark(lmk[1], x.id); return; }
+      if (x) { await fly(x.lat, x.lon, 15); await openLandmark(lmk[1], x.id, true); return; }
     }
     if (sp && tlCells.has(sp[1])) {
       const cell = tlCells.get(sp[1]).find((x) => x[0] === sp[3]);
-      if (cell) { await fly(cell[1], cell[2], 16); await openSpot(sp[1], sp[2], sp[3]); return; }
+      if (cell) { await fly(cell[1], cell[2], 16); await openSpot(sp[1], sp[2], sp[3], true); return; }
     }
     if (w && bySlug(w[1])) { await startWalk(w[1], { lat: +w[2], lon: +w[3] }); return; }
     if (c && bySlug(c[1])) { const x = bySlug(c[1]), at = oldCenter(await cityData(x.slug), x); await fly(at.lat, at.lon, 13); await openCity(x.slug); }

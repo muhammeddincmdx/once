@@ -19,7 +19,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Young+Serif&family=Instrument+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="/vendor/maplibre-gl.css" />
-  <link rel="stylesheet" href="/style.css?v=16" />
+  <link rel="stylesheet" href="/style.css?v=17" />
   <script type="application/ld+json">{"@context":"https://schema.org","@type":"WebApplication","name":"Once","url":"https://once.mdworks.dev/","applicationCategory":"EducationalApplication","operatingSystem":"Any","description":"Old photographs of the world's cities on a map, from the 1850s to the 1960s, freely licensed from Wikimedia Commons.","offers":{"@type":"Offer","price":"0","priceCurrency":"USD"}}</script>
   <script async src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-5011839648327891" crossorigin="anonymous"></script>
 </head>
@@ -50,18 +50,31 @@
       </div>
       <button class="x" id="p-close" aria-label="Close">×</button>
     </div>
-    <div class="tl" id="tl" hidden>
-      <button class="tl-back" id="tl-back" hidden>‹ <span data-t="allPhotos">All photos</span></button>
-      <figure class="tl-photo"><img id="tl-img" alt="" /><b class="tl-year" id="tl-year"></b></figure>
-      <div class="tl-nav"><button class="chip" id="tl-prev" aria-label="Earlier">‹</button><div class="tl-track" id="tl-track"></div><button class="chip" id="tl-next" aria-label="Later">›</button></div>
-      <small class="tl-credit" id="tl-credit"></small>
-      <div class="tl-views" id="tl-views" hidden></div>
-    </div>
     <div class="areas" id="areas" hidden></div>
     <div class="decades" id="decades"></div>
     <div class="grid" id="grid"></div>
     <p class="p-note" id="p-note" hidden></p>
     <button class="more" id="more" hidden data-t="more">Show more</button>
+  </section>
+
+  <!-- a place through time, full screen: one photo at a time on the line of its years -->
+  <section class="stage" id="stage" hidden aria-live="polite">
+    <div class="st-bg" id="st-bg"></div>
+    <div class="st-photo" id="st-photo"><img alt="" /><img alt="" /><i class="st-spin" aria-hidden="true"></i></div>
+    <header class="st-top">
+      <button class="st-pill" id="st-close"><span aria-hidden="true">←</span> <span data-t="map">Map</span></button>
+      <div class="st-title"><small id="st-kicker"></small><h2 id="st-name"></h2></div>
+      <button class="st-pill" id="st-grid"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="7.5" height="7.5" rx="1.5"/><rect x="13.5" y="3" width="7.5" height="7.5" rx="1.5"/><rect x="3" y="13.5" width="7.5" height="7.5" rx="1.5"/><rect x="13.5" y="13.5" width="7.5" height="7.5" rx="1.5"/></svg><span data-t="sideBySide">Side by side</span></button>
+      <button class="st-pill icon" id="st-share" aria-label="Share"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12M7 8l5-5 5 5M5 13v6a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-6"/></svg></button>
+    </header>
+    <div class="st-info"><b class="st-year" id="st-year"></b><small class="st-credit" id="st-credit"></small></div>
+    <div class="st-views" id="st-views" hidden></div>
+    <nav class="st-bar">
+      <button class="st-nav" id="st-prev" aria-label="Earlier">‹</button>
+      <div class="st-track" id="st-track"></div>
+      <span class="st-count" id="st-count"></span>
+      <button class="st-nav next" id="st-next" aria-label="Later">›</button>
+    </nav>
   </section>
 
   <div class="viewer" id="viewer" hidden>
@@ -126,6 +139,6 @@
   <noscript><p style="padding:24px">Once shows old photographs of the world's cities on a map. It needs JavaScript.</p></noscript>
   <script>window.mdHit=function(k){try{navigator.sendBeacon("https://mdworks.dev/api/hit",JSON.stringify({s:location.hostname,p:location.pathname,r:document.referrer,k:k}))}catch(e){}};mdHit()</script>
   <script src="/vendor/maplibre-gl.js"></script>
-  <script src="/app.js?v=46"></script>
+  <script src="/app.js?v=47"></script>
 </body>
 </html>
