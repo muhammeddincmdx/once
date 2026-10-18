@@ -201,6 +201,34 @@ def files_of(cat: str) -> list[str]:
     return list(dict.fromkeys(files))[:MAX_FILES]
 
 
+def play_order(rows: list[dict], known: dict) -> list[int]:
+    """The order of a landmark's "play" (bullet time): photos that look alike form a view, shown from its oldest photo to
+    its newest; the next view is the one that looks most like the last, so the angle turns a step at a time while the years
+    run forward within each view. Indices into rows (which are sorted by year)."""
+    import numpy as np
+    vec = []
+    for r in rows:
+        v = known[r["title"]][1].astype(np.float32)
+        vec.append(v / (float(np.linalg.norm(v)) or 1.0))
+    groups: list[list] = []   # [mean, [i...]]
+    for i in range(len(rows)):
+        j = max(range(len(groups)), key=lambda g: float(groups[g][0] @ vec[i]), default=None)
+        if j is not None and float(groups[j][0] @ vec[i]) >= cb.SAME_VIEW - 0.04:
+            groups[j][1].append(i)
+            m = np.mean([vec[k] for k in groups[j][1]], axis=0)
+            groups[j][0] = m / (float(np.linalg.norm(m)) or 1.0)
+        else:
+            groups.append([vec[i], [i]])
+    order, left, cur = [], list(range(len(groups))), 0   # from the view that holds the oldest photo
+    while left:
+        left.remove(cur)
+        order += groups[cur][1]
+        if left:
+            last = vec[groups[cur][1][-1]]
+            cur = max(left, key=lambda g: float(groups[g][0] @ last))
+    return order
+
+
 def main(city: str) -> None:
     base = h.CACHE / city
     lms_file = base / "landmarks.json"
@@ -324,7 +352,8 @@ def main(city: str) -> None:
                                                        ensure_ascii=False, separators=(",", ":")), "utf-8")
         hero = next((r for r in rows if r["y"] < 1930 and r["w"] > r["h"]), rows[0])
         index.append({"id": x["id"], "tr": x["tr"] or x["en"] or x["cat"], "en": x["en"] or x["tr"] or x["cat"], "lat": round(x["lat"], 6),
-                      "lon": round(x["lon"], 6), "n": len(rows), "from": rows[0]["y"], "to": rows[-1]["y"], "hero": hero["th"]})
+                      "lon": round(x["lon"], 6), "n": len(rows), "from": rows[0]["y"], "to": rows[-1]["y"], "hero": hero["th"],
+                      "o": play_order(rows, known)})
     index.sort(key=lambda x: -x["n"])
     # the photos on a landmark's page: city_build.py leaves them out of the spots
     on = sorted({r["title"] for x in lms if x["id"] not in NOT_A_LANDMARK for r in rows_by[x["id"]] if r["title"] in known and cb.worth(r, known)})

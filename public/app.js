@@ -27,7 +27,7 @@
       walks: 'Walk a city', keysHint: '← → to walk · space for auto', walk: 'Walk the city', walkHere: 'Walk from here', auto: 'Auto walk', pause: 'Pause', nextStop: 'Next stop', prevStop: 'Back', walkOn: 'Walk on',
       stopN: (n, all) => `stop ${n} of ${all}`, walkDone: 'You have seen every spot of this city.', noWalk: 'Too few photos with a known spot here to walk.',
       hint: 'Tap a city. Inside it, gold dots are places with old photos: tap one and watch it change over the years.', panos: 'From above', unknownBy: 'unknown', allPhotos: 'All photos',
-      map: 'Map', sideBySide: 'Side by side', copied: 'Link copied',
+      map: 'Map', sideBySide: 'Side by side', copied: 'Link copied', play: 'Play', pause: 'Pause',
       today: 'Today', todayHere: 'Today here', satView: 'Satellite', mapView: 'Map', back: 'Back to the photo', then: 'Then', now: 'Now', lookingToday: 'Looking for recent photos of this place…', noToday: 'No recent photos of this spot on Wikimedia Commons yet.',
     },
     tr: {
@@ -50,7 +50,7 @@
       walks: 'Bir şehri gez', keysHint: '← → ile yürü · boşluk: otomatik', walk: 'Şehri gez', walkHere: 'Buradan gez', auto: 'Otomatik gez', pause: 'Durdur', nextStop: 'Sonraki durak', prevStop: 'Geri', walkOn: 'Buradan yürü',
       stopN: (n, all) => `${all} noktadan ${n}.`, walkDone: 'Bu şehrin bütün noktalarını gezdin.', noWalk: 'Burada gezilecek kadar yeri belli fotoğraf yok.',
       hint: 'Bir şehre dokun. İçeride altın noktalar eski fotoğrafı olan yerler: birine dokun, yıllar içinde nasıl değiştiğini gör.', panos: 'Tepeden', unknownBy: 'bilinmiyor', allPhotos: 'Bütün fotoğraflar',
-      map: 'Harita', sideBySide: 'Yan yana gör', copied: 'Bağlantı kopyalandı',
+      map: 'Harita', sideBySide: 'Yan yana gör', copied: 'Bağlantı kopyalandı', play: 'Oynat', pause: 'Durdur',
       today: 'Bugün', todayHere: 'Burası bugün', satView: 'Uydu', mapView: 'Harita', back: 'Fotoğrafa dön', then: 'O zaman', now: 'Şimdi', lookingToday: 'Buranın yeni fotoğrafları aranıyor…', noToday: "Wikimedia Commons'ta bu noktanın yeni fotoğrafı henüz yok.",
     },
   };
@@ -73,7 +73,7 @@
   }
 
   /* ---------- data ---------- */
-  const DATA_V = 'd7';   // bump when the data changes, so browsers and the CDN fetch it fresh
+  const DATA_V = 'd8';   // bump when the data changes, so browsers and the CDN fetch it fresh
   let cities = [];
   let pins = { cities: [], pins: [] };
   let places = null;
@@ -436,7 +436,7 @@
     focusAt(spot.lat, spot.lon);
     if (pushed) history.pushState(null, '', hash); else if (location.hash !== hash) history.replaceState(null, '', hash);
   }
-  function closeTl() { if (!tl) return; tl = null; $('stage').hidden = true; document.body.classList.remove('staged'); }
+  function closeTl() { if (!tl) return; stopPlay(); tl = null; $('stage').hidden = true; document.body.classList.remove('staged'); }
   // "← Map": back to where the visitor was, the browser's back button doing the same
   function leaveStage() {
     if (!tl) return;
@@ -492,6 +492,7 @@
   }
   function tlGo(k) {
     if (!tl) return;
+    stopPlay();
     const list = tl.spot.views[tl.v];
     const n = Math.max(0, Math.min(list.length - 1, k));
     if (n === tl.k) return;
@@ -501,7 +502,7 @@
   $('st-track').addEventListener('click', (e) => { const b = e.target.closest('[data-k]'); if (b) tlGo(+b.dataset.k); });
   $('st-prev').addEventListener('click', () => tl && tlGo(tl.k - 1));
   $('st-next').addEventListener('click', () => tl && tlGo(tl.k + 1));
-  $('st-views').addEventListener('click', (e) => { const b = e.target.closest('[data-v]'); if (b && tl) { tl.v = +b.dataset.v; tl.k = 0; renderTl(); } });
+  $('st-views').addEventListener('click', (e) => { const b = e.target.closest('[data-v]'); if (b && tl) { stopPlay(); tl.v = +b.dataset.v; tl.k = 0; renderTl(); } });
   $('st-photo').addEventListener('click', (e) => {
     if (!tl || matchMedia('(pointer: coarse)').matches || !e.target.closest('img')) return;
     tlGo(tl.k + 1 < tl.spot.views[tl.v].length ? tl.k + 1 : 0);
@@ -521,6 +522,63 @@
     openStage({ city: lm.city, title: lm.x[lang] || lm.x.tr, spot: { views: [list], lat: lm.lat, lon: lm.lon }, k: Math.max(0, list.indexOf(item.p)), lm, hash: `#l=${lm.city}/${lm.id}` }, true);
     tl.pushed = pushed;
   }
+
+  /* ---------- play: the photos one after another, fast, as if a camera turned round the place through the years ---------- */
+  // The order comes from the build (city_places.py play_order): photos that look alike form a view, run from old to new,
+  // and the next view is the one most like the last. A spot without one plays from the oldest photo to the newest.
+  const PLAY_MS = 850;
+  let play = null;   // { order, at, timer }
+  const loaded = new Map();
+  const preload = (url) => {
+    if (!loaded.has(url)) loaded.set(url, new Promise((res) => { const i = new Image(); i.onload = i.onerror = () => res(); i.src = url; }));
+    return loaded.get(url);
+  };
+  function playOrder() {
+    const list = tl.spot.views[tl.v], o = tl.lm && tl.lm.x.o;
+    return o && o.length === list.length ? o : list.map((_, i) => i);
+  }
+  function setPlayButton(on) {
+    $('st-play-ico').setAttribute('d', on ? 'M7 5h3.5v14H7zM13.5 5H17v14h-3.5z' : 'M8 5.5v13l11-6.5z');
+    $('st-play-txt').textContent = t(on ? 'pause' : 'play');
+    $('st-play').classList.toggle('on', on);
+  }
+  function startPlay() {
+    if (!tl) return;
+    const order = playOrder();
+    let at = order.indexOf(tl.k);
+    if (at < 0 || at === order.length - 1) at = -1;   // from the start when at the end
+    play = { order, at, timer: 0 };
+    $('stage').classList.add('playing');
+    $('stage').style.setProperty('--play-ms', `${PLAY_MS + 400}ms`);
+    setPlayButton(true);
+    ahead();
+    stepPlay();
+    mdHit('play');
+  }
+  function stopPlay() {
+    if (!play) return;
+    clearTimeout(play.timer);
+    play = null;
+    $('stage').classList.remove('playing');
+    setPlayButton(false);
+  }
+  function ahead() {
+    const list = tl.spot.views[tl.v];
+    for (let j = 1; j <= 8; j++) { const i = play.order[play.at + j]; if (i != null) preload(list[i].th); }
+  }
+  async function stepPlay() {
+    if (!play || !tl) return;
+    const me = play, list = tl.spot.views[tl.v];
+    if (++me.at >= me.order.length) { stopPlay(); return; }
+    const i = me.order[me.at];
+    await preload(list[i].th);   // never a blank frame: wait for the photo
+    if (play !== me || !tl) return;
+    tl.k = i;
+    renderTl();
+    ahead();
+    me.timer = setTimeout(stepPlay, PLAY_MS);
+  }
+  $('st-play').addEventListener('click', () => (play ? stopPlay() : startPlay()));
   $('st-share').addEventListener('click', async () => {
     const url = location.href, title = `${$('st-name').textContent} · Once`;
     if (navigator.share) { try { await navigator.share({ title, url }); } catch (e) { /* closed */ } return; }
@@ -610,7 +668,9 @@
     mdHit('photo');
   }
   // some archives put a web address where the photographer's name goes: that is no name
-  const byline = (by) => { by = String(by || '').replace(/^(.{3,}?)\1$/, '$1').trim(); return by0(by); };
+  // and some store it already escaped ("Sebah &amp; Joaillier")
+  const unent = (x) => String(x || '').replace(/&amp;/g, '&').replace(/&quot;/g, '"').replace(/&#39;/g, "'");
+  const byline = (by) => { by = unent(by).replace(/^(.{3,}?)\1$/, '$1').trim(); return by0(by); };
   const by0 = (by) => (!by || /^unknown( author| photographer)?$|^anonymous$|^anonim$/i.test(by) || /https?:|www\.|\.(gov|org|com)\b/i.test(by) ? t('unknownBy') : by);
   const licName = (l) => (lang === 'tr' && /^public domain$/i.test(l || '') ? 'Kamu malı' : l);
   const credit = (p) => `${esc(t('by'))}: ${esc(byline(p.by))} · ${esc(licName(p.lic))} · <a href="${esc(p.src)}" target="_blank" rel="noopener">${esc(t('on'))}</a>`;
@@ -705,7 +765,8 @@
       if (e.target.closest && e.target.closest('input')) return;
       if (e.key === 'ArrowRight') tlGo(tl.k + 1);
       if (e.key === 'ArrowLeft') tlGo(tl.k - 1);
-      if (e.key === 'Escape') leaveStage();
+      if (e.key === ' ') { e.preventDefault(); if (play) stopPlay(); else startPlay(); }
+      if (e.key === 'Escape') { if (play) stopPlay(); else leaveStage(); }
       return;
     }
     if ($('viewer').hidden) { if (e.key === 'Escape' && !$('panel').hidden) closePanel(); return; }

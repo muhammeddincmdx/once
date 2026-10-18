@@ -242,7 +242,7 @@ body.walking .bar, body.walking .intro, body.walking .credit { display: none; }
 
 /* a place through time, full screen: the photo in front, its own colours blurred behind it, the years along the bottom */
 body.staged .bar, body.staged .credit { display: none; }
-.stage { position: fixed; inset: 0; z-index: 18; background: #0d0b09; overflow: hidden; color: #fff; }
+.stage { position: fixed; inset: 0; z-index: 18; background: #0d0b09; overflow: hidden; overflow: clip; color: #fff; }   /* clip: the blurred background spills past the edges, and focus must never scroll it */
 .st-bg { position: absolute; inset: -60px; background: center / cover no-repeat; filter: blur(48px) brightness(.42) saturate(.85); transform: scale(1.1); transition: background-image .4s; }
 .stage::after { content: ""; position: absolute; inset: 0; pointer-events: none; background: linear-gradient(180deg, rgba(0,0,0,.55) 0, rgba(0,0,0,0) 20%, rgba(0,0,0,0) 62%, rgba(0,0,0,.7) 100%); }
 .st-photo { position: absolute; inset: calc(76px + var(--safe-t)) 24px calc(176px + var(--safe-b)); z-index: 1; }
@@ -282,6 +282,13 @@ body.staged .bar, body.staged .credit { display: none; }
 .st-dot:hover { transform: scale(1.25); }
 .st-track.dense .st-dot { top: 15px; width: 8px; height: 8px; margin-left: -4px; }
 .st-track.dense .st-dot.on { top: 10px; width: 18px; height: 18px; margin-left: -9px; }
+/* play: quicker fades and a slow push in, so the photos read as one moving picture */
+.st-pill.play.on { background: var(--pin); color: #1a140a; }
+.st-pill.play svg { fill: currentColor; stroke: none; }
+.stage.playing .st-photo img { transition: opacity .3s ease; }
+.stage.playing .st-photo img.in { animation: st-push var(--play-ms, 1250ms) linear both; }
+@keyframes st-push { from { transform: scale(1); } to { transform: scale(1.05); } }
+.stage.playing .st-credit { opacity: .55; }
 @media (max-width: 760px) {
   .st-top { gap: 8px; padding: calc(12px + var(--safe-t)) 12px 0; }
   .st-pill span:not([aria-hidden]) { display: none; }
@@ -299,4 +306,4 @@ body.staged .bar, body.staged .credit { display: none; }
   .stage:has(.st-views:not([hidden])) .st-photo { top: calc(136px + var(--safe-t)); }
   .st-views { top: calc(64px + var(--safe-t)); }
 }
-@media (prefers-reduced-motion: reduce) { .st-photo img, .st-bg { transition: none; } }
+@media (prefers-reduced-motion: reduce) { .st-photo img, .st-bg { transition: none; } .stage.playing .st-photo img.in { animation: none; } }
