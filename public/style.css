@@ -307,3 +307,25 @@ body.staged .bar, body.staged .credit { display: none; }
   .st-views { top: calc(64px + var(--safe-t)); }
 }
 @media (prefers-reduced-motion: reduce) { .st-photo img, .st-bg { transition: none; } .stage.playing .st-photo img.in { animation: none; } }
+
+/* a place's photos all at once: a wall of them, the decades as headings */
+.wall { position: fixed; inset: 0; z-index: 17; background: #0d0b09; color: #fff; overflow-y: auto; overscroll-behavior: contain; }
+.wl-top { position: sticky; top: 0; z-index: 2; display: flex; align-items: center; gap: 12px; padding: calc(16px + var(--safe-t)) 20px 18px; background: linear-gradient(#0d0b09 70%, rgba(13,11,9,0)); }
+.wl-sub { flex: none; color: rgba(255,255,255,.6); font-size: .85rem; font-variant-numeric: tabular-nums; }
+.wl-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 6px; padding: 0 20px calc(28px + var(--safe-b)); }
+.wl-grid h3 { margin: 0; aspect-ratio: 4 / 3; display: flex; align-items: flex-end; padding: 10px 12px; border-radius: 6px; font: 400 1.5rem/1 var(--display); color: var(--pin); background: rgba(232,178,90,.07); border: 1px solid rgba(232,178,90,.18); }
+.wl-grid button { position: relative; padding: 0; border: 0; border-radius: 6px; overflow: hidden; background: #1d1915; cursor: pointer; aspect-ratio: 4 / 3; }
+.wl-grid img { width: 100%; height: 100%; object-fit: cover; display: block; transition: transform .35s ease, filter .35s ease; }
+.wl-grid button:hover img { transform: scale(1.05); }
+.wl-grid button:focus-visible { outline: 2px solid var(--pin); outline-offset: 2px; }
+.wl-grid b { position: absolute; left: 0; right: 0; bottom: 0; padding: 18px 8px 6px; font: 600 .78rem var(--body); text-align: left; color: #fff; background: linear-gradient(rgba(0,0,0,0), rgba(0,0,0,.7)); font-variant-numeric: tabular-nums; }
+@media (max-width: 760px) {
+  .wl-top { gap: 8px; padding: calc(12px + var(--safe-t)) 12px 14px; }
+  .wl-top .st-pill span:not([aria-hidden]) { display: none; }
+  .wl-top .st-pill { width: 40px; padding: 0; justify-content: center; }
+  .wl-sub { display: none; }
+  .wl-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 3px; padding: 0 3px calc(20px + var(--safe-b)); }
+  .wl-grid h3 { padding: 6px 7px; font-size: 1rem; border-radius: 2px; }
+  .wl-grid button { border-radius: 2px; }
+  .wl-grid b { padding: 14px 5px 3px; font-size: .68rem; }
+}

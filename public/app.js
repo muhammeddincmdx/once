@@ -419,13 +419,53 @@
     if (!photos.length) return;
     const items = photos.map((p, i) => ({ slug: city, i, lm: true, p: { ...p, dec: `${Math.floor(p.y / 10) * 10}s` } }));
     const lm = { city, id, x, items, lat: x.lat, lon: x.lon };
-    openStage({ city, title: x[lang] || x.tr, spot: { views: [items.map((it) => it.p)], lat: x.lat, lon: x.lon }, lm, hash: `#l=${city}/${id}` }, fromRoute);
+    openWall(lm, fromRoute);
     mdHit('landmark');
+    return lm;
   }
+
+  // all of a place's photos at once, full screen, from the oldest to today, a heading at each decade; a tap opens one large
+  let wall = null;   // { ...lm, pushed }
+  function openWall(lm, fromRoute) {
+    const hash = `#l=${lm.city}/${lm.id}`, pushed = !fromRoute && location.hash !== hash;
+    closeTl();
+    wall = { ...lm, pushed };
+    $('panel').hidden = true;
+    $('wl-kicker').textContent = (bySlug(lm.city) || {}).name || '';
+    $('wl-name').textContent = lm.x[lang] || lm.x.tr;
+    $('wl-sub').textContent = `${t('photos', lm.items.length)} · ${lm.x.from}–${lm.x.to}`;
+    let dec = null;
+    $('wl-grid').innerHTML = lm.items.map((it, k) => {
+      const p = it.p, d = Math.floor(p.y / 10) * 10, head = d !== dec ? `<h3>${yearLabel({ y: d, c: 1 })}</h3>` : '';
+      dec = d;
+      return `${head}<button data-k="${k}"${p.y < 1960 ? ' class="old"' : ''}><img loading="lazy" src="${esc(thumb(p.th, 330))}" alt="" /><b>${esc(yearLabel(p))}</b></button>`;
+    }).join('');
+    $('wall').hidden = false;
+    $('wall').scrollTop = 0;
+    document.body.classList.add('staged');
+    focusAt(lm.lat, lm.lon);
+    if (pushed) history.pushState(null, '', hash); else if (location.hash !== hash) history.replaceState(null, '', hash);
+  }
+  function closeWall() { if (!wall) return; wall = null; $('wall').hidden = true; if (!tl) document.body.classList.remove('staged'); }
+  function leaveWall() {
+    if (!wall) return;
+    const pushed = wall.pushed;
+    closeTl();
+    closeWall();
+    if (pushed) history.back(); else history.replaceState(null, '', location.pathname);
+  }
+  function wallPhoto(k, fromRoute) {
+    const lm = wall;
+    openStage({ city: lm.city, title: lm.x[lang] || lm.x.tr, spot: { views: [lm.items.map((it) => it.p)], lat: lm.lat, lon: lm.lon }, k, lm,
+      hash: `#l=${lm.city}/${lm.id}/${k}`, fromWall: true }, fromRoute);
+  }
+  $('wl-grid').addEventListener('click', (e) => { const b = e.target.closest('button[data-k]'); if (b && wall) wallPhoto(+b.dataset.k); });
+  $('wl-close').addEventListener('click', leaveWall);
   // the photo takes the whole screen; the map waits behind it
-  function openStage({ city, title, spot, k = 0, lm = null, hash }, fromRoute) {
+  function openStage({ city, title, spot, k = 0, lm = null, hash, fromWall = false }, fromRoute) {
     const pushed = !fromRoute && location.hash !== hash;
-    tl = { city, spot, v: 0, k, lm, pushed: pushed || (tl && tl.pushed) };
+    tl = { city, spot, v: 0, k, lm, fromWall, pushed: pushed || (tl && tl.pushed) };
+    $('st-close-txt').textContent = t(fromWall ? 'allPhotos' : 'map');
     $('panel').hidden = true;
     $('st-kicker').textContent = (bySlug(city) || {}).name || '';
     $('st-name').textContent = title;
@@ -436,13 +476,13 @@
     focusAt(spot.lat, spot.lon);
     if (pushed) history.pushState(null, '', hash); else if (location.hash !== hash) history.replaceState(null, '', hash);
   }
-  function closeTl() { if (!tl) return; stopPlay(); tl = null; $('stage').hidden = true; document.body.classList.remove('staged'); }
+  function closeTl() { if (!tl) return; stopPlay(); tl = null; $('stage').hidden = true; if (!wall) document.body.classList.remove('staged'); }
   // "← Map": back to where the visitor was, the browser's back button doing the same
   function leaveStage() {
     if (!tl) return;
-    const pushed = tl.pushed;
+    const pushed = tl.pushed, back = tl.fromWall && wall ? `#l=${wall.city}/${wall.id}` : location.pathname;
     closeTl();
-    if (pushed) history.back(); else history.replaceState(null, '', location.pathname);
+    if (pushed) history.back(); else history.replaceState(null, '', back);
   }
 
   // Two images take turns, so one photo fades into the next. A small copy shows at once and the sharp one replaces it as
@@ -511,11 +551,8 @@
   // the photos side by side; a tap on one opens it here again
   $('st-grid').addEventListener('click', () => {
     if (!tl || !tl.lm) return;
-    const lm = tl.lm, pushed = tl.pushed;
-    openPanel({ kicker: (bySlug(lm.city) || {}).name || '', title: lm.x[lang] || lm.x.tr, items: lm.items, sub: `${t('photos', lm.items.length)} · ${lm.x.from}–${lm.x.to}` });
-    view.lm = lm;
-    view.pushed = pushed;
-    $('p-walk').hidden = true;
+    if (tl.fromWall && wall) { leaveStage(); return; }
+    openWall(tl.lm, true);
   });
   function lmTimeline(item) {
     const lm = view.lm, list = lm.items.map((x) => x.p), pushed = view.pushed;
@@ -769,6 +806,7 @@
       if (e.key === 'Escape') { if (play) stopPlay(); else leaveStage(); }
       return;
     }
+    if (wall && $('viewer').hidden) { if (e.key === 'Escape') leaveWall(); return; }
     if ($('viewer').hidden) { if (e.key === 'Escape' && !$('panel').hidden) closePanel(); return; }
     if (e.key === 'Escape') $('viewer').hidden = true;
     if (e.key === 'ArrowLeft') openViewer(vk - 1);
@@ -1065,6 +1103,7 @@
   // the browser's back and forward buttons, and an address changed by hand
   window.addEventListener('popstate', () => {
     closeTl();
+    if (!/^#l=/.test(location.hash)) closeWall();
     if (location.hash) { route(); return; }
     if (!$('panel').hidden) { $('panel').hidden = true; view = null; }
     focusAt(null);
@@ -1077,10 +1116,14 @@
     const at = h.match(/^at=(-?[\d.]+),(-?[\d.]+)$/);
     const w = h.match(/^w=([a-z0-9-]+)@(-?[\d.]+),(-?[\d.]+)$/);
     const sp = h.match(/^s=([a-z0-9-]+)[/]([0-9_]+)[/](-?[0-9]+_-?[0-9]+)$/);
-    const lmk = h.match(/^l=([a-z0-9-]+)[/](Q[0-9]+)$/);
+    const lmk = h.match(/^l=([a-z0-9-]+)[/](Q[0-9]+)(?:[/](\d+))?$/);
     if (lmk && tlPlaces.has(lmk[1])) {
       const x = tlPlaces.get(lmk[1]).find((l) => l.id === lmk[2]);
-      if (x) { await fly(x.lat, x.lon, 15); await openLandmark(lmk[1], x.id, true); return; }
+      if (x) {
+        if (!wall || wall.id !== x.id) { fly(x.lat, x.lon, 15); await openLandmark(lmk[1], x.id, true); }
+        if (lmk[3] != null && wall && wall.items[+lmk[3]]) wallPhoto(+lmk[3], true);
+        return;
+      }
     }
     if (sp && tlCells.has(sp[1])) {
       const cell = tlCells.get(sp[1]).find((x) => x[0] === sp[3]);
