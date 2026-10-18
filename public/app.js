@@ -196,7 +196,9 @@
         ({ type: 'Feature', properties: { c: city, id, t: tile, n, o, p }, geometry: { type: 'Point', coordinates: [lon, lat] } })));
       map.getSource('spots').setData({ type: 'FeatureCollection', features: feats.filter((f) => f.properties.n > 1) });
       map.getSource('spots1').setData({ type: 'FeatureCollection', features: feats.filter((f) => f.properties.n === 1) });
-      map.getSource('cities').setData({ type: 'FeatureCollection', features: cities.map((c) => ({ type: 'Feature', properties: { slug: c.slug, n: c.n }, geometry: { type: 'Point', coordinates: [c.lon, c.lat] } })) });
+      const dots = [...cities.map((c) => (tlIndex.find((x) => x.slug === c.slug) ? { ...c, n: Math.max(c.n, tlIndex.find((x) => x.slug === c.slug).n) } : c)),
+        ...tlIndex.filter((x) => !bySlug(x.slug))];
+      map.getSource('cities').setData({ type: 'FeatureCollection', features: dots.map((c) => ({ type: 'Feature', properties: { slug: c.slug, n: c.n }, geometry: { type: 'Point', coordinates: [c.lon, c.lat] } })) });
       map.getSource('pins').setData({ type: 'FeatureCollection', features: pins.pins.filter(([, , ci]) => !tlCells.has(pins.cities[ci])).map(([lat, lon, ci, pi, d]) => ({ type: 'Feature', properties: { c: pins.cities[ci], i: pi, d: d ?? -1 }, geometry: { type: 'Point', coordinates: [lon, lat] } })) });
     };
     if (styleReady) put(); else pending = put;
@@ -356,9 +358,10 @@
       await openAround(lat, lon);
       return;
     }
-    if (dot && tlCells.has(dot.properties.slug)) {   // a timeline city: go in, its spots show the way
-      const c = bySlug(dot.properties.slug), at = oldCenter(await cityData(c.slug), c);
-      await fly(at.lat, at.lon, 14);
+    if (dot && tlCells.has(dot.properties.slug)) {   // a timeline city: go in, its places show the way
+      const slug = dot.properties.slug, c = bySlug(slug), ti = tlIndex.find((x) => x.slug === slug);
+      const at = c && (slug === 'istanbul' || !ti) ? oldCenter(await cityData(c.slug), c) : ti;   // İstanbul: its old town; others: the middle of their area
+      await fly(at.lat, at.lon, slug === 'istanbul' ? 14 : 14.5);
       return;
     }
     if (dot) {
@@ -377,11 +380,14 @@
   map.on('mouseleave', 'pin', () => { map.getCanvas().style.cursor = ''; });
 
   /* ---------- a place through time, full screen: one photo at a time, its photos from the oldest to today on a line of years ---------- */
-  const TL_CITIES = ['istanbul'];
+  let TL_CITIES = ['istanbul'], tlIndex = [];   // the cities with a timeline: data/t/index.json (scripts/build_cities.py)
+  const cityName = (slug) => (bySlug(slug) || tlIndex.find((c) => c.slug === slug) || {}).name || '';
   const TL_FROM = 1850, TL_TO = new Date().getFullYear();
   const tlCells = new Map(), tlTiles = new Map(), tlPlaces = new Map();
   let tl = null;   // { city, spot: { views, lat, lon }, v, k, lm, pushed }
   async function loadTimelines() {
+    tlIndex = await fetch(`/data/t/index.json?${DATA_V}`).then((r) => (r.ok ? r.json() : [])).catch(() => []);
+    if (tlIndex.length) TL_CITIES = tlIndex.map((c) => c.slug);
     await Promise.all(TL_CITIES.map((c) => fetch(`/data/t/${c}/cells.json?${DATA_V}`).then((r) => (r.ok ? r.json() : null))
       .then((cells) => { if (cells) tlCells.set(c, cells); }).catch(() => {})
       .then(() => fetch(`/data/t/${c}/places.json?${DATA_V}`)).then((r) => (r && r.ok ? r.json() : null))
@@ -402,7 +408,7 @@
     if (lm) return lm.x[lang] || lm.x.tr;
     await loadPlaces();
     const near = (places || []).map((p) => ({ p, d: km(s.lat, s.lon, p.lat, p.lon) })).filter((x) => x.d < 0.25).sort((a, b) => a.d - b.d)[0];
-    return near ? near.p.n : named || (bySlug(city) || {}).name || '';
+    return near ? near.p.n : named || cityName(city);
   }
   async function openSpot(city, tile, id, fromRoute) {
     const key = `${city}/${tile}`;
@@ -431,7 +437,7 @@
     closeTl();
     wall = { ...lm, pushed };
     $('panel').hidden = true;
-    $('wl-kicker').textContent = (bySlug(lm.city) || {}).name || '';
+    $('wl-kicker').textContent = cityName(lm.city);
     $('wl-name').textContent = lm.x[lang] || lm.x.tr;
     $('wl-sub').textContent = `${t('photos', lm.items.length)} · ${lm.x.from}–${lm.x.to}`;
     let dec = null;
@@ -467,7 +473,7 @@
     tl = { city, spot, v: 0, k, lm, fromWall, pushed: pushed || (tl && tl.pushed) };
     $('st-close-txt').textContent = t(fromWall ? 'allPhotos' : 'map');
     $('panel').hidden = true;
-    $('st-kicker').textContent = (bySlug(city) || {}).name || '';
+    $('st-kicker').textContent = cityName(city);
     $('st-name').textContent = title;
     $('st-grid').hidden = !lm;
     $('stage').hidden = false;
@@ -640,7 +646,7 @@
     const cityHits = cities.filter((c) => fold(c.name).includes(f)).map((c) => ({ kind: 'city', name: c.name, sub: t('photos', c.n), c, score: fold(c.name).startsWith(f) ? 0 : 1 }));
     const placeHits = (places || []).filter((p) => !tlCells.has(p.c) && fold(p.n).includes(f))   // a timeline city answers with its landmarks.map((p) => ({ kind: 'place', name: p.n, sub: (bySlug(p.c) || {}).name || '', p, score: fold(p.n).startsWith(f) ? 2 : 3 }));
     const lmHits = [...tlPlaces.entries()].flatMap(([c, list]) => list.filter((x) => fold(x.tr).includes(f) || fold(x.en).includes(f))
-      .map((x) => ({ kind: 'lm', name: x[lang] || x.tr, sub: `${(bySlug(c) || {}).name || ''} · ${t('photos', x.n)}`, c, x, score: fold(x[lang] || x.tr).startsWith(f) ? -1 : 0.5 })));
+      .map((x) => ({ kind: 'lm', name: x[lang] || x.tr, sub: `${cityName(c)} · ${t('photos', x.n)}`, c, x, score: fold(x[lang] || x.tr).startsWith(f) ? -1 : 0.5 })));
     results = [...lmHits, ...cityHits, ...placeHits].sort((a, b) => a.score - b.score).slice(0, 8);
     sel = -1;
     $('hits').innerHTML = results.map((r, k) => `<li role="option" data-k="${k}"><span>${esc(r.name)}</span><small>${esc(r.sub)}</small></li>`).join('');

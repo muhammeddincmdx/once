@@ -19,7 +19,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Young+Serif&family=Instrument+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="/vendor/maplibre-gl.css" />
-  <link rel="stylesheet" href="/style.css?v=20" />
+  <link rel="stylesheet" href="/style.css?v=21" />
   <script type="application/ld+json">{"@context":"https://schema.org","@type":"WebApplication","name":"Once","url":"https://once.mdworks.dev/","applicationCategory":"EducationalApplication","operatingSystem":"Any","description":"Old photographs of the world's cities on a map, from the 1850s to the 1960s, freely licensed from Wikimedia Commons.","offers":{"@type":"Offer","price":"0","priceCurrency":"USD"}}</script>
   <script async src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-5011839648327891" crossorigin="anonymous"></script>
 </head>
@@ -73,15 +73,15 @@
     <div class="st-photo" id="st-photo"><img alt="" /><img alt="" /><i class="st-spin" aria-hidden="true"></i></div>
     <header class="st-top">
       <button class="st-pill" id="st-close"><span aria-hidden="true">←</span> <span id="st-close-txt">Map</span></button>
-      <div class="st-title"><small id="st-kicker"></small><h2 id="st-name"></h2></div>
+      <div class="st-title"><small id="st-kicker"></small><h2 id="st-name"></h2><small class="st-credit" id="st-credit"></small></div>
       <button class="st-pill play" id="st-play"><svg viewBox="0 0 24 24" aria-hidden="true"><path id="st-play-ico" d="M8 5.5v13l11-6.5z"/></svg><span id="st-play-txt" data-t="play">Play</span></button>
       <button class="st-pill" id="st-grid"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="7.5" height="7.5" rx="1.5"/><rect x="13.5" y="3" width="7.5" height="7.5" rx="1.5"/><rect x="3" y="13.5" width="7.5" height="7.5" rx="1.5"/><rect x="13.5" y="13.5" width="7.5" height="7.5" rx="1.5"/></svg><span data-t="sideBySide">Side by side</span></button>
       <button class="st-pill icon" id="st-share" aria-label="Share"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12M7 8l5-5 5 5M5 13v6a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-6"/></svg></button>
     </header>
-    <div class="st-info"><b class="st-year" id="st-year"></b><small class="st-credit" id="st-credit"></small></div>
     <div class="st-views" id="st-views" hidden></div>
     <nav class="st-bar">
       <button class="st-nav" id="st-prev" aria-label="Earlier">‹</button>
+      <b class="st-year" id="st-year"></b>
       <div class="st-track" id="st-track"></div>
       <span class="st-count" id="st-count"></span>
       <button class="st-nav next" id="st-next" aria-label="Later">›</button>
@@ -150,6 +150,6 @@
   <noscript><p style="padding:24px">Once shows old photographs of the world's cities on a map. It needs JavaScript.</p></noscript>
   <script>window.mdHit=function(k){try{navigator.sendBeacon("https://mdworks.dev/api/hit",JSON.stringify({s:location.hostname,p:location.pathname,r:document.referrer,k:k}))}catch(e){}};mdHit()</script>
   <script src="/vendor/maplibre-gl.js"></script>
-  <script src="/app.js?v=51"></script>
+  <script src="/app.js?v=52"></script>
 </body>
 </html>
