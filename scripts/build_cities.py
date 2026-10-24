@@ -95,6 +95,8 @@ def index():
     """The cities with a timeline, for the site: name, centre and how many photos."""
     out = []
     for city, (s, w, n, e) in ch.AREAS.items():
+        if city in ch.wa.AREAS and not ch.wa.SHOW_WORLD:   # built, but not on the site until the user says so
+            continue
         d = ROOT / "public" / "data" / "t" / city
         if not (d / "places.json").exists() and not (d / "cells.json").exists():
             continue
@@ -144,4 +146,4 @@ def main(cities):
 
 
 if __name__ == "__main__":
-    main(sys.argv[1:] or [c for c in ch.AREAS if c != "istanbul"])
+    main(sys.argv[1:] or [c for c in ch.AREAS if c != "istanbul" and c not in ch.wa.AREAS])

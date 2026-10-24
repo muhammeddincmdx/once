@@ -51,6 +51,9 @@ NAMES = {"istanbul": "İstanbul", "ankara": "Ankara", "izmir": "İzmir", "tr-bur
          "tr-trabzon": "Trabzon", "tr-antalya": "Antalya", "tr-gaziantep": "Gaziantep", "tr-sanliurfa": "Şanlıurfa", "tr-mardin": "Mardin",
          "tr-diyarbakir": "Diyarbakır", "tr-canakkale": "Çanakkale", "tr-iznik": "İznik", "tr-selcuk": "Selçuk", "tr-bergama": "Bergama",
          "tr-eskisehir": "Eskişehir", "tr-kayseri": "Kayseri", "tr-amasya": "Amasya", "tr-sivas": "Sivas", "tr-kars": "Kars"}
+import world_areas as wa  # noqa: E402   the cities beyond Türkiye, collected ahead of time
+AREAS.update(wa.AREAS)
+NAMES.update(wa.NAMES)
 START_R, MIN_R = 1000, 120
 YEAR = re.compile(r"\b(18[3-9]\d|19\d\d|20[0-2]\d)\b")
 
