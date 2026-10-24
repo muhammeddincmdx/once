@@ -50,6 +50,15 @@ NOT_A_LANDMARK = h.NOT_LANDMARK | {
     "Q18340550", "Q4167836", "Q13406463", "Q406", "Q534799", "Q484652", "Q245065", "Q596850",
     # a strait, roads, a tram line, creeks, islands, quarters and ports: their photos are views of many places, not of one
     "Q35958", "Q1548026", "Q6389586", "Q6027425", "Q735550", "Q1226625", "Q6087362", "Q1258837", "Q6072820", "Q7231152", "Q7231163",
+    # the other cities: a province, village or vilayet holds the city itself (İzmir's held Ephesus, Çanakkale's Gallipoli),
+    # regions, cultural landscapes, an old town, a whole ancient city, a mountain or river, metro and light-rail lines,
+    # ports, ministries and police, a bilateral relation: views of many places, or not a place at all
+    "Q48336", "Q2716259", "Q1529096", "Q1462047", "Q4835091", "Q3502482", "Q137834770", "Q1129474", "Q676050",
+    "Q15661340", "Q8502", "Q4022", "Q5503", "Q1268865", "Q44782", "Q15310171", "Q721207", "Q6589202", "Q327333",
+    "Q35535", "Q15221623",
+    # one item each: "the birth of the Ottoman Empire" (all of Bursa), İzmir's historic port city, the Halkevleri (every
+    # People's House in the country)
+    "Q60846866", "Q90824159", "Q3826858",
 }
 # landmarks only when much photographed: Kız Kulesi is also a restaurant, Sirkeci a terminus; a metro stop, a shop,
 # a single grave or a sports hall is not, and its few photos are of events and interiors
@@ -58,6 +67,7 @@ MINOR = {
     "Q3918", "Q875538", "Q902104", "Q3914", "Q9826", "Q372690", "Q43229", "Q4830453",                     # institutions
     "Q11315", "Q213441", "Q11707", "Q953806", "Q2175765", "Q928830", "Q22808403", "Q22808404", "Q1147171", "Q11606300",  # shops, stops
     "Q173387", "Q135476985", "Q6034438", "Q28016054",                                                     # graves and stones
+    "Q7543083", "Q54114", "Q83620",                     # avenues and boulevards: street scenes unless as famous as İstiklal
 }
 MINOR_UNLESS = 200   # photos in the category
 
@@ -74,7 +84,8 @@ def landmarks(city: str) -> list[dict]:
         lon, lat = map(float, re.findall(r"-?[\d.]+", b["loc"]["value"])[:2])
         out.setdefault(qid, {"id": qid, "cat": b["cat"]["value"], "lat": lat, "lon": lon,
                              "tr": (b.get("tr") or {}).get("value"), "en": (b.get("en") or {}).get("value")})
-    out = {q: x for q, x in out.items() if not types[q] & NOT_A_LANDMARK}
+    out = {q: x for q, x in out.items() if not types[q] & NOT_A_LANDMARK
+           and not any(cb.NO_NAME.search(x[k] or "") for k in ("tr", "en", "cat"))}
     for q, x in out.items():
         x["minor"] = bool(types[q] & MINOR)
     print(f"  {len(out)} landmarks with a Commons category", flush=True)

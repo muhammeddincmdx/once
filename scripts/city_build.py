@@ -173,6 +173,8 @@ def thumb(r: dict):
 
 KEEP_NEW, KEEP_OLD = 0.7, 0.5   # the learned check (keep_model.py): strict where photos are many, kinder to the rare old ones
 _keep = _judged = None
+# the site names no region outside the official map: a photo whose file name says Kurdistan is left out (user's decision)
+NO_NAME = re.compile(r"kurdist|kürdist|kurdyst|kurdes?tan", re.I)
 
 
 def worth(r: dict, known: dict) -> bool:
@@ -183,6 +185,8 @@ def worth(r: dict, known: dict) -> bool:
         _keep = keep_model.Keep()
         f = h.ROOT / "data" / "judged.json"   # looked at by eye: that decision stands
         _judged = json.loads(f.read_text("utf-8")) if f.exists() else {}
+    if NO_NAME.search(r["title"]):
+        return False
     if r["title"] in _judged:
         return bool(_judged[r["title"]])
     no, vec = known[r["title"]]
