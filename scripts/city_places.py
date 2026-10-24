@@ -240,6 +240,26 @@ def play_order(rows: list[dict], known: dict) -> list[int]:
     return order
 
 
+SAME_SHOT = 0.93    # CLIP likeness of two photos taken a moment apart (Kocatepe 02/04/05, Pakistan Pavilion 4/5): one is enough
+SAME_FILE = 0.97    # a crop or another upload of the same photo, whatever year each says
+
+
+def same_shot(rows: list[dict], known: dict) -> list[dict]:
+    """A landmark's photos without repeats: the same file twice, or nearly the same frame twice; the larger copy stays."""
+    import numpy as np
+    kept, vecs, seen = [], [], set()
+    for r in sorted(rows, key=lambda r: -(r["w"] * r["h"])):
+        if r["title"] in seen:
+            continue
+        v = known[r["title"]][1].astype(np.float32)
+        if any(float(v @ u) >= (SAME_SHOT if abs(r["y"] - k["y"]) <= 1 else SAME_FILE) for u, k in zip(vecs, kept)):
+            continue
+        seen.add(r["title"])
+        kept.append(r)
+        vecs.append(v)
+    return kept
+
+
 def main(city: str) -> None:
     base = h.CACHE / city
     lms_file = base / "landmarks.json"
@@ -351,7 +371,7 @@ def main(city: str) -> None:
     for x in lms:
         if x["id"] in NOT_A_LANDMARK:   # also when the list was gathered before an item was ruled out
             continue
-        rows = [r for r in rows_by[x["id"]] if r["title"] in known and cb.worth(r, known)]
+        rows = same_shot([r for r in rows_by[x["id"]] if r["title"] in known and cb.worth(r, known)], known)
         per = defaultdict(list)
         for r in sorted(rows, key=lambda r: -(r["w"] * r["h"])):
             per[cb.period(r["y"])].append(r)
