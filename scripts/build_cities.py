@@ -12,6 +12,7 @@ Progress goes to admin.mdworks.dev ("Running jobs"), a bar per city, read from e
 token is in cache/progress_token (not in git); its hash is in the admin database's job_tokens table.
 """
 import json
+import os
 import re
 import subprocess
 import sys
@@ -112,13 +113,28 @@ def index():
     return out
 
 
-def main(cities):
+CLAIMS = ROOT / "cache" / "claims"
+
+
+def claim(city):
+    """Several builds can share one list (--claim): each city goes to the first that takes it, and is never built twice."""
+    CLAIMS.mkdir(exist_ok=True)
+    try:
+        os.close(os.open(CLAIMS / city, os.O_CREAT | os.O_EXCL | os.O_WRONLY))
+        return True
+    except FileExistsError:
+        return False
+
+
+def main(cities, shared=False):
     for city in cities:   # the whole list on the dashboard from the start
-        if city in ch.AREAS:
+        if city in ch.AREAS and not (shared and (CLAIMS / city).exists()):
             report(city, "waiting", 0)
     for city in cities:
         if city not in ch.AREAS:
             log(f"{city}: no area in city_harvest.AREAS, skipped")
+            continue
+        if shared and not claim(city):
             continue
         start = time.time()
         try:
@@ -146,4 +162,6 @@ def main(cities):
 
 
 if __name__ == "__main__":
-    main(sys.argv[1:] or [c for c in ch.AREAS if c != "istanbul" and c not in ch.wa.AREAS])
+    # --claim: run this several times over the same list and the builds share the cities between them
+    args = [a for a in sys.argv[1:] if a != "--claim"]
+    main(args or [c for c in ch.AREAS if c != "istanbul" and c not in ch.wa.AREAS], shared="--claim" in sys.argv)
