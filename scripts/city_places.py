@@ -268,12 +268,23 @@ def main(city: str) -> None:
         # the list again (the rules may have changed); a category walked before is not walked again
         lms = landmarks(city)
         new = [x for x in lms if x["id"] not in before]
+        # walking a large city's categories takes hours (Paris, London): what is walked is kept as it goes, so a
+        # restart of the computer picks up where it stopped
+        part = base / "walked.json"
+        walked = json.loads(part.read_text("utf-8")) if part.exists() else {}
+        todo = [x for x in new if x["id"] not in walked]
         with ThreadPoolExecutor(3) as pool:
-            for x, fs in zip(new, pool.map(lambda x: files_of(x["cat"]), new)):
-                x["files"] = fs
+            for k, (x, fs) in enumerate(zip(todo, pool.map(lambda x: files_of(x["cat"]), todo)), 1):
+                walked[x["id"]] = fs
+                if k % 10 == 0:
+                    part.write_text(json.dumps(walked, ensure_ascii=False), "utf-8")
+                    print(f"  walk: {len(walked)} / {len(new)}", flush=True)
+        for x in new:
+            x["files"] = walked[x["id"]]
         for x in lms:
             x.setdefault("files", before.get(x["id"], {}).get("files", []))
         lms_file.write_text(json.dumps(lms, ensure_ascii=False), "utf-8")
+        part.unlink(missing_ok=True)
         print(f"  {len(new)} landmarks new to the list", flush=True)
     else:
         lms = list(before.values())
