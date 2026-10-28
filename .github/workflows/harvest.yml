@@ -1,8 +1,8 @@
 name: harvest old photos
 
 on:
-  schedule:
-    - cron: "5 */3 * * *"   # every 3 hours until every city is in; then each run finds nothing to do
+  # No schedule (28 Oct 2026, user's decision): every 3 hours at ~13 minutes a run used up the account's 2,000 free
+  # Actions minutes a month for private repos, and Music's chart updates stopped with it. Started by hand only.
   workflow_dispatch:
 
 concurrency:
