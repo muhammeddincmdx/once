@@ -25,6 +25,10 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "scripts"))
 import city_harvest as ch  # noqa: E402
 
+# Started at sign-in without a console (resume_world.py), so every step it starts would open a terminal window of its
+# own on Windows; the user saw a pile of them after each restart (29 Oct 2026). The steps write to logs, not a console.
+NO_WINDOW = 0x08000000 if os.name == "nt" else 0   # CREATE_NO_WINDOW
+
 LOG = ROOT / "cache" / "build_cities.log"
 TOKEN = ROOT / "cache" / "progress_token"
 JOB = "once-cities"
@@ -84,7 +88,8 @@ def run(script, city):
     stop = threading.Event()
     threading.Thread(target=watch, args=(script, city, out, stop), daemon=True).start()
     with out.open("w", encoding="utf-8") as f:
-        r = subprocess.run([sys.executable, "-u", f"scripts/{script}", city], cwd=ROOT, stdout=f, stderr=subprocess.STDOUT)
+        r = subprocess.run([sys.executable, "-u", f"scripts/{script}", city], cwd=ROOT, stdout=f, stderr=subprocess.STDOUT,
+                           creationflags=NO_WINDOW)
     stop.set()
     tail = out.read_text("utf-8", errors="replace").strip().splitlines()[-1:] or [""]
     if r.returncode:
@@ -156,7 +161,7 @@ def main(cities, shared=False):
         n = re.search(r"(\d+) spots", spots)
         report(city, "done", 100, ", ".join(x for x in [f"{m.group(1)} landmarks, {m.group(2)} photos" if m else "",
                                                           f"{n.group(1)} map spots" if n else "", f"{mins} min"] if x))
-        subprocess.run([sys.executable, "-u", "scripts/stereo.py"], cwd=ROOT, capture_output=True)
+        subprocess.run([sys.executable, "-u", "scripts/stereo.py"], cwd=ROOT, capture_output=True, creationflags=NO_WINDOW)
         log(f"index: {len(index())} cities")
     log("all done")
 
