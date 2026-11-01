@@ -1,0 +1,9 @@
+name = "once"
+compatibility_date = "2026-10-01"
+pages_build_output_dir = "public"
+
+# Visitor accounts and photos live in the same D1 database the admin site reads (tables once_*), so photos can be approved there.
+[[d1_databases]]
+binding = "DB"
+database_name = "mdworks-stats"
+database_id = "94152d9c-a92e-4b8d-9f4e-b38d2088d0da"
