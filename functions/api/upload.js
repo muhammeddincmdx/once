@@ -15,7 +15,7 @@ export const onRequestPost = api(async ({ request, db, user }) => {
   if (title.length < 3) return json({ error: 'Give the photo a title (at least 3 letters).' }, 400);
   if (place.length < 2) return json({ error: 'Say where it was taken.' }, 400);
   if (!YEAR.test(year)) return json({ error: 'Year must be like 1968 or 1960s (1800s to 2020s).' }, 400);
-  if (!(lat >= -90 && lat <= 90 && lon >= -180 && lon <= 180) || (lat === 0 && lon === 0)) return json({ error: 'Pick the place on the list so Plot can find it on the map.' }, 400);
+  if (!(lat >= -90 && lat <= 90 && lon >= -180 && lon <= 180) || (lat === 0 && lon === 0)) return json({ error: 'Pick the place on the list so Once can find it on the map.' }, 400);
   if (!LICENSES.includes(data.license)) return json({ error: 'Choose a licence.' }, 400);
   if (data.rights !== true) return json({ error: 'Please confirm the photo is yours to share.' }, 400);
   if (!(w >= 300 && w <= 4000 && h >= 200 && h <= 4000)) return json({ error: 'The photo is too small or too large.' }, 400);

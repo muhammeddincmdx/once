@@ -20,7 +20,8 @@ export const onRequestPost = api(async ({ request, db, user }) => {
   await db.batch([
     db.prepare('DELETE FROM once_photos WHERE sub = ?1').bind(user.sub),
     db.prepare('DELETE FROM once_sessions WHERE sub = ?1').bind(user.sub),
-    db.prepare('DELETE FROM once_users WHERE sub = ?1').bind(user.sub),
+    // a blocked sender's row stays, otherwise signing in again would create a fresh unblocked one
+    db.prepare('DELETE FROM once_users WHERE sub = ?1 AND banned = 0').bind(user.sub),
   ]);
   return json({ ok: true }, 200, { 'Set-Cookie': 'once_s=; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=0' });
 });
