@@ -111,7 +111,8 @@ def index():
         photos = sum(p["n"] for p in places) + sum(c[3] for c in cells)
         if photos < 20:
             continue
-        out.append({"slug": city, "name": ch.NAMES.get(city, city), "lat": round((s + n) / 2, 5), "lon": round((w + e) / 2, 5), "n": photos,
+        en = ch.wa.EN.get(city)
+        out.append({"slug": city, "name": ch.NAMES.get(city, city), **({"en": en} if en else {}), "lat": round((s + n) / 2, 5), "lon": round((w + e) / 2, 5), "n": photos,
                     "landmarks": len(places)})
     out.sort(key=lambda c: -c["n"])
     (ROOT / "public" / "data" / "t" / "index.json").write_text(json.dumps(out, ensure_ascii=False, separators=(",", ":")), "utf-8")

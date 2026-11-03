@@ -5,7 +5,7 @@ Each city is its historic centre: (lat, lon, size), size "L" for a large centre,
 one; the area is a box around it. Slugs start with "w-". Names in Turkish (the site's English names come later).
 """
 
-SHOW_WORLD = False
+SHOW_WORLD = True   # user: "Önce kontrol et, aç" (3 Nov 2026), after a sample check
 
 HALF = {"L": (0.03, 0.045), "M": (0.02, 0.03), "S": (0.012, 0.018)}
 
@@ -88,3 +88,16 @@ CITIES = {
 
 AREAS = {slug: (lat - HALF[sz][0], lon - HALF[sz][1], lat + HALF[sz][0], lon + HALF[sz][1]) for slug, (_, lat, lon, sz) in CITIES.items()}
 NAMES = {slug: name for slug, (name, *_) in CITIES.items()}
+# the site's English names, where they differ from the Turkish ones
+EN = {
+    "w-atina": "Athens", "w-selanik": "Thessaloniki", "w-sarajevo": "Sarajevo", "w-uskup": "Skopje", "w-sofya": "Sofia",
+    "w-belgrad": "Belgrade", "w-bukres": "Bucharest", "w-rodos": "Rhodes", "w-lefkosa": "Nicosia", "w-kudus": "Jerusalem",
+    "w-sam": "Damascus", "w-beyrut": "Beirut", "w-halep": "Aleppo", "w-kahire": "Cairo", "w-iskenderiye": "Alexandria",
+    "w-tunus": "Tunis", "w-cezayir": "Algiers", "w-fas": "Fez", "w-marakes": "Marrakesh", "w-tiflis": "Tbilisi", "w-baku": "Baku",
+    "w-tahran": "Tehran", "w-isfahan": "Isfahan", "w-semerkant": "Samarkand", "w-buhara": "Bukhara", "w-roma": "Rome",
+    "w-venedik": "Venice", "w-floransa": "Florence", "w-napoli": "Naples", "w-londra": "London", "w-bruksel": "Brussels",
+    "w-munih": "Munich", "w-viyana": "Vienna", "w-prag": "Prague", "w-budapeste": "Budapest", "w-krakov": "Kraków",
+    "w-varsova": "Warsaw", "w-kopenhag": "Copenhagen", "w-barselona": "Barcelona", "w-lizbon": "Lisbon", "w-moskova": "Moscow",
+    "w-meksiko": "Mexico City", "w-pekin": "Beijing", "w-sanghay": "Shanghai", "w-singapur": "Singapore", "w-kalkuta": "Kolkata",
+    "w-sidney": "Sydney",
+}

@@ -73,7 +73,7 @@
   }
 
   /* ---------- data ---------- */
-  const DATA_V = 'd8';   // bump when the data changes, so browsers and the CDN fetch it fresh
+  const DATA_V = 'd9';   // bump when the data changes, so browsers and the CDN fetch it fresh
   let cities = [];
   let pins = { cities: [], pins: [] };
   let places = null;
@@ -381,7 +381,8 @@
 
   /* ---------- a place through time, full screen: one photo at a time, its photos from the oldest to today on a line of years ---------- */
   let TL_CITIES = ['istanbul'], tlIndex = [];   // the cities with a timeline: data/t/index.json (scripts/build_cities.py)
-  const cityName = (slug) => (bySlug(slug) || tlIndex.find((c) => c.slug === slug) || {}).name || '';
+  const tlName = (c) => (lang === 'en' && c.en) || c.name;   // the world's cities: "Roma" in Turkish, "Rome" in English
+  const cityName = (slug) => { const c = bySlug(slug) || tlIndex.find((x) => x.slug === slug); return c ? tlName(c) : ''; };
   const TL_FROM = 1850, TL_TO = new Date().getFullYear();
   const tlCells = new Map(), tlTiles = new Map(), tlPlaces = new Map();
   let tl = null;   // { city, spot: { views, lat, lon }, v, k, lm, pushed }
@@ -644,10 +645,13 @@
     if (f.length < 2) { $('hits').hidden = true; results = []; return; }
     await loadPlaces();
     const cityHits = cities.filter((c) => fold(c.name).includes(f)).map((c) => ({ kind: 'city', name: c.name, sub: t('photos', c.n), c, score: fold(c.name).startsWith(f) ? 0 : 1 }));
+    // the timeline cities with no old-style page (the world's): found by either name, opened where their places are
+    const tlHits = tlIndex.filter((c) => !bySlug(c.slug) && [c.name, c.en].some((n) => n && fold(n).includes(f)))
+      .map((c) => ({ kind: 'tlcity', name: tlName(c), sub: t('photos', c.n), c, score: [c.name, c.en].some((n) => n && fold(n) === f) ? -2 : [c.name, c.en].some((n) => n && fold(n).startsWith(f)) ? 0 : 1 }));
     const placeHits = (places || []).filter((p) => !tlCells.has(p.c) && fold(p.n).includes(f))   // a timeline city answers with its landmarks.map((p) => ({ kind: 'place', name: p.n, sub: (bySlug(p.c) || {}).name || '', p, score: fold(p.n).startsWith(f) ? 2 : 3 }));
     const lmHits = [...tlPlaces.entries()].flatMap(([c, list]) => list.filter((x) => fold(x.tr).includes(f) || fold(x.en).includes(f))
       .map((x) => ({ kind: 'lm', name: x[lang] || x.tr, sub: `${cityName(c)} · ${t('photos', x.n)}`, c, x, score: fold(x[lang] || x.tr).startsWith(f) ? -1 : 0.5 })));
-    results = [...lmHits, ...cityHits, ...placeHits].sort((a, b) => a.score - b.score).slice(0, 8);
+    results = [...lmHits, ...cityHits, ...tlHits, ...placeHits].sort((a, b) => a.score - b.score).slice(0, 8);
     sel = -1;
     $('hits').innerHTML = results.map((r, k) => `<li role="option" data-k="${k}"><span>${esc(r.name)}</span><small>${esc(r.sub)}</small></li>`).join('');
     $('hits').hidden = !results.length;
@@ -657,6 +661,7 @@
     $('q').blur();
     if (!r) return;
     if (r.kind === 'lm') { await fly(r.x.lat, r.x.lon, 15); await openLandmark(r.c, r.x.id); return; }
+    if (r.kind === 'tlcity') { await fly(r.c.lat, r.c.lon, 14.5); mdHit('search'); return; }
     if (r.kind === 'city') { const at = oldCenter(await cityData(r.c.slug), r.c); await fly(at.lat, at.lon, 13); await openCity(r.c.slug); return; }
     await fly(r.p.lat, r.p.lon, 15);
     const data = await cityData(r.p.c);

@@ -60,6 +60,29 @@ NOT_A_LANDMARK = h.NOT_LANDMARK | {
     # People's House in the country)
     "Q60846866", "Q90824159", "Q3826858",
 }
+# the same by name, since the types differ from country to country (the world check, 3 Nov 2026): a governorate,
+# municipality, province or numbered district, the city as a whole ("City of Belgrade", "Sofia City"); and archives,
+# whose photos are of the whole country (Skopje's State Archive held 444 photos of other towns)
+NOT_A_PLACE_NAME = re.compile(r"\b(governorate|municipality(?! (building|hall|palace))|province|county|statistical region|metropolitan city|archives?)\b"
+                              r"|\bdistrict( \d+)?$|^city of \w+$|^\w+ city$", re.I)
+# a museum's or gallery's old photos are mostly of its collection (the Acropolis and Corinth under the Benaki Museum):
+# before 1950 one is kept only when its caption names the building
+COLLECTION = re.compile(r"\b(museum|museo|musée|gallery|galleria)\b", re.I)
+COMMON_WORDS = set("the of and in on at de di del della la le san saint church museum museo musée musee gallery galleria "
+                   "national city house".split())
+
+
+def not_a_place(name: str) -> bool:
+    return bool(NOT_A_PLACE_NAME.search(name or ""))
+
+
+def collection_item(place: str, caption: str, year: int) -> bool:
+    if year >= 1950 or not COLLECTION.search(place or ""):
+        return False
+    words = {w for w in re.findall(r"\w{4,}", place.lower()) if w not in COMMON_WORDS}
+    return not words & set(re.findall(r"\w{4,}", (caption or "").lower()))
+
+
 # landmarks only when much photographed: Kız Kulesi is also a restaurant, Sirkeci a terminus; a metro stop, a shop,
 # a single grave or a sports hall is not, and its few photos are of events and interiors
 MINOR = {
@@ -85,7 +108,7 @@ def landmarks(city: str) -> list[dict]:
         out.setdefault(qid, {"id": qid, "cat": b["cat"]["value"], "lat": lat, "lon": lon,
                              "tr": (b.get("tr") or {}).get("value"), "en": (b.get("en") or {}).get("value")})
     out = {q: x for q, x in out.items() if not types[q] & NOT_A_LANDMARK
-           and not any(cb.NO_NAME.search(x[k] or "") for k in ("tr", "en", "cat"))}
+           and not any(cb.NO_NAME.search(x[k] or "") for k in ("tr", "en", "cat")) and not not_a_place(x["en"] or x["cat"])}
     for q, x in out.items():
         x["minor"] = bool(types[q] & MINOR)
     print(f"  {len(out)} landmarks with a Commons category", flush=True)
@@ -382,7 +405,8 @@ def main(city: str) -> None:
     for x in lms:
         if x["id"] in NOT_A_LANDMARK:   # also when the list was gathered before an item was ruled out
             continue
-        rows = same_shot([r for r in rows_by[x["id"]] if r["title"] in known and cb.worth(r, known)], known)
+        rows = same_shot([r for r in rows_by[x["id"]] if r["title"] in known and cb.worth(r, known)
+                          and not collection_item(x["en"] or x["cat"], r["name"], r["y"])], known)
         per = defaultdict(list)
         for r in sorted(rows, key=lambda r: -(r["w"] * r["h"])):
             per[cb.period(r["y"])].append(r)
