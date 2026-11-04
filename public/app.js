@@ -400,10 +400,13 @@
   // a camera's file name says nothing ("IMG_2041", "DSC01234", "20150812_101112"): name the spot after the nearest known place
   const CAMERA_NAME = /^(img|dsc|dscn|dscf|p[0-9]{3,}|pict|photo|foto|gopr|dji|[0-9]{6,})[ _-]?[0-9]/i;
   // a file name rather than a title: catalogue numbers, underscores, "(3)"
-  const looksRaw = (n) => !n || CAMERA_NAME.test(n) || n.length > 60 ||
+  // a title in a script the reader most likely cannot read (Greek, Cyrillic, Arabic, Georgian, Chinese...) says nothing either:
+  // the place's name stands in for it (the world cities, 3 Nov 2026: about 8% of their titles)
+  const OTHER_SCRIPT = /[Ͱ-ࣿ฀-๿Ⴀ-ჿ぀-鿿가-힯]/;
+  const looksRaw = (n) => !n || CAMERA_NAME.test(n) || OTHER_SCRIPT.test(n) || n.length > 60 ||
     /\d{5,}|_|\(\d{1,3}\)\s*$|^(file|image|img)\b|\b\d{2,5}[a-z]\b|\b(?!1[89]\d\d\b|20[0-3]\d\b)\d{4}\b/i.test(n);
   async function spotName(s, city) {
-    const named = s.views.flat().map((x) => pretty(x.name)).find((n) => n && !CAMERA_NAME.test(n) && n.length < 70);
+    const named = s.views.flat().map((x) => pretty(x.name)).find((n) => n && !CAMERA_NAME.test(n) && !OTHER_SCRIPT.test(n) && n.length < 70);
     if (s.name) return s.name[lang] || s.name.tr;   // the landmark its photos are filed under
     const lm = (tlPlaces.get(city) || []).map((x) => ({ x, d: km(s.lat, s.lon, x.lat, x.lon) })).filter((x) => x.d < 0.05).sort((a, b) => a.d - b.d)[0];
     if (lm) return lm.x[lang] || lm.x.tr;
@@ -702,7 +705,7 @@
     const x = list[vk], p = x.p, c = bySlug(x.slug);
     $('v-img').src = p.th;
     $('v-img').alt = p.name;
-    $('v-title').textContent = pretty(p.name);
+    $('v-title').textContent = OTHER_SCRIPT.test(p.name || '') ? (p.place || (c && c.name) || pretty(p.name)) : pretty(p.name);
     const when = p.dec === 'today' ? `${t('today')} · ${p.y}` : p.y ? String(p.y) : t('around', p.dec);
     $('v-meta').textContent = [when, p.place, c && c.name].filter(Boolean).join(' · ');
     $('v-desc').textContent = p.desc && p.desc !== p.name ? p.desc : '';
@@ -865,7 +868,7 @@
   // survey titles like "Aanzicht" (view) or "Exterieur" say nothing: show the street, else the town
   const GENERIC = /^(aanzicht|exterieur|overzicht|zicht|gezicht|voorgevel|achtergevel|zijgevel|straatbeeld|panorama|view|vue|ansicht)\b/i;
   const caption = (x) => (x.lm ? (looksRaw(pretty(x.p.name)) ? '' : pretty(x.p.name)) : null) ?? x.p.place ?? (CAMERA_NAME.test(pretty(x.p.name)) ? ''   // "IMG_2041" says nothing: the year alone
-    : GENERIC.test(pretty(x.p.name)) ? ((bySlug(x.slug) || {}).name || pretty(x.p.name)) : pretty(x.p.name));
+    : GENERIC.test(pretty(x.p.name)) || OTHER_SCRIPT.test(x.p.name || '') ? ((bySlug(x.slug) || {}).name || pretty(x.p.name)) : pretty(x.p.name));
   function stopsOf(slug, data) {
     const stops = [];
     data.forEach((p, i) => {
