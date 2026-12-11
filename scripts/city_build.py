@@ -173,7 +173,7 @@ def thumb(r: dict):
 
 KEEP_NEW, KEEP_OLD = 0.7, 0.5   # the learned check (keep_model.py): strict where photos are many, kinder to the rare old ones
 _keep = _judged = None
-# the site names no region outside the official map: a photo whose file name says Kurdistan is left out (user's decision)
+# place names follow the official administrative map; file names using unofficial region names are left out
 NO_NAME = re.compile(r"kurdist|kürdist|kurdyst|kurdes?tan", re.I)
 
 
