@@ -2,7 +2,11 @@
 
 **Old photographs of places, on a map, from the 1850s to today.** → [once.mdworks.dev](https://once.mdworks.dev)
 
-Pick a place on the satellite map and see how it looked in every decade the camera remembers. Today the map holds about 72,000 photos of 53 cities, most of them from Wikimedia Commons. Türkiye comes first, one city at a time, each finished before the next. The rest of the world follows.
+Once is a trip back in time through the places people know. Open the street you grew up on, the square where your grandparents met, the town you left, and see how it looked decades ago. Show it to someone you love. Let it bring back a memory. And if you have an old photo of a place, add it, and leave a trace of it for everyone who comes after you.
+
+The first photos were gathered from Wikimedia Commons: about 72,000 of them, in 53 cities. What it needs now is the photos that are not on the internet yet, the ones sitting in family albums and drawers, from people who remember. Türkiye comes first, one city at a time; the rest of the world follows.
+
+This is an early stage. How people add photos, and who checks them, is still being worked out together. The rules below are a draft.
 
 [Türkçe](README.tr.md)
 

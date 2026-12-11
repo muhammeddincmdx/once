@@ -2,7 +2,11 @@
 
 **Yerlerin 1850'lerden bugüne eski fotoğrafları, harita üzerinde.** → [once.mdworks.dev](https://once.mdworks.dev)
 
-Uydu haritasında bir yer seç; kameranın hatırladığı her onyılda nasıl göründüğüne bak. Haritada şu an 53 şehirden yaklaşık 72.000 fotoğraf var, çoğu Wikimedia Commons'tan. Önce Türkiye, şehir şehir: biri bitmeden sonrakine geçilmez. Sonra dünya.
+Once, insanların bildiği yerlerde geçmişe yapılan bir gezi. Büyüdüğün sokağı, dedenle ninenin tanıştığı meydanı, ayrıldığın kasabayı aç; onlarca yıl önce nasıl göründüğüne bak. Sevdiğin birine göster. Bir anın canlansın. Elinde bir yerin eski fotoğrafı varsa ekle; senden sonra gelenler için geçmişe bir iz bırak.
+
+İlk fotoğraflar Wikimedia Commons'tan toplandı: 53 şehirde yaklaşık 72.000 fotoğraf. Şimdi gereken, henüz internette olmayanlar: aile albümlerinde, çekmecelerde duran, hatırlayan insanların elindeki fotoğraflar. Önce Türkiye, şehir şehir; sonra dünya.
+
+Proje daha başında. İnsanların nasıl fotoğraf ekleyeceği ve kimin kontrol edeceği birlikte netleşiyor; aşağıdaki kurallar taslak.
 
 [English](README.md)
 
