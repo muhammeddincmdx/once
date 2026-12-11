@@ -25,7 +25,9 @@ Arşiv, içindekiler kadar iyidir; o yüzden kurallar sıkı ve sıkı kalacak.
 5. **Renklendirilmiş, yapay zekâyla "iyileştirilmiş" ya da filigranlı kopya yok.** O emek başkasının.
 6. **İstenince kaldırılır.** Fotoğraf seninse ve burada olmasına izin vermediysen bildir, kaldırılır.
 
-## Güven nasıl işler
+## Güven nasıl işler (planlanan)
+
+Bugün her fotoğrafı proje sahibi onaylıyor. Proje büyüdükçe:
 
 - Yeni katkıcının fotoğrafları onaylanana kadar kuyrukta bekler.
 - Zamanla iyi kaydı olanlara daha fazla güvenilir, bazıları fotoğraf da onaylayabilir. Güven kazanılır, geri alınabilir ve her onay kayıt altındadır.
@@ -34,7 +36,7 @@ Arşiv, içindekiler kadar iyidir; o yüzden kurallar sıkı ve sıkı kalacak.
 
 ## Emek ve destek
 
-Her fotoğrafta onu kimin eklediği ve nereden geldiği yazar. Katkıcıların bir profil sayfası olur; oraya kendi bağış bağlantılarını koyabilirler, para doğrudan onlara gider. Kripto yok, ücretli özellik yok.
+Her fotoğrafta onu kimin eklediği ve nereden geldiği yazar. Planlanan: katkıcıların bir profil sayfası olur; oraya kendi bağış bağlantılarını koyabilirler, para doğrudan onlara gider. Kripto yok, ücretli özellik yok.
 
 ## Fotoğraflar nereden geliyor
 

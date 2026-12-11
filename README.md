@@ -25,7 +25,9 @@ The archive is only as good as what is in it, so the rules are strict and will s
 5. **No colourised, AI-"enhanced" or watermarked copies.** That work belongs to someone else.
 6. **Taken down on request.** If a photo is yours and you did not agree to it being here, report it and it comes down.
 
-## How trust works
+## How trust works (planned)
+
+Today every photo is approved by the project owner. As the project grows:
 
 - A new contributor's photos wait in a queue until they are approved.
 - Over time, people with a good record can be trusted with more, and some can approve photos too. Trust is earned, can be taken back, and every approval is recorded.
@@ -34,7 +36,7 @@ The archive is only as good as what is in it, so the rules are strict and will s
 
 ## Credit and support
 
-Every photo shows who added it and where it came from. Contributors get a profile page, and may put their own donation link on it; the money goes straight to them. No cryptocurrency, no paid features.
+Every photo shows who added it and where it came from. Planned: contributors get a profile page, and may put their own donation link on it; the money goes straight to them. No cryptocurrency, no paid features.
 
 ## Where the photos come from
 
