@@ -23,11 +23,12 @@ Once is one person's project, and it should become everyone's archive without lo
 The archive is only as good as what is in it, so the rules are strict and will stay that way.
 
 1. **Old photos first.** For now only old photos are accepted. New photos will come later, in a separate place.
-2. **The outside of places only.** Streets, buildings, squares, views. No interiors, documents or portraits.
+2. **Views from the past.** Streets, buildings, squares, the look of a town. No interiors, documents or portraits, and no other people's faces.
 3. **A known place and a known time.** The spot on the map, and the year or at least the decade.
 4. **Say where it came from.** Your own family album or your own scan, or a link to where you found it. The source is shown under the photo, so whoever shared it first keeps the credit.
 5. **No colourised, AI-"enhanced" or watermarked copies.** That work belongs to someone else.
-6. **Taken down on request.** If a photo is yours and you did not agree to it being here, report it and it comes down.
+6. **No advertising.** Not promoting yourself, your business or anyone else.
+7. **Taken down on request.** If a photo is yours and you did not agree to it being here, report it and it comes down.
 
 ## How trust works (planned)
 
@@ -35,12 +36,16 @@ Today every photo is approved by the project owner. As the project grows:
 
 - A new contributor's photos wait in a queue until they are approved.
 - Over time, people with a good record can be trusted with more, and some can approve photos too. Trust is earned, can be taken back, and every approval is recorded.
-- Anyone can like a photo or report one as wrong or unrelated. One report alone never hides a photo.
+- Anyone can report a photo as wrong or used without permission. One report alone never hides a photo.
 - The project owner sets the rules and has the final word.
 
-## Credit and support
+## Not a social network
 
-Every photo shows who added it and where it came from. Planned: contributors get a profile page, and may put their own donation link on it; the money goes straight to them. No cryptocurrency, no paid features.
+There are no likes, comments, followers or friends, and there will not be. People look at each other's photos; what they feel about them is their own. Every photo shows who added it and where it came from.
+
+## No ads
+
+Once should survive without advertising. It will need some income one day, and it will not come from ads, cryptocurrency or paid features. More in [About](https://once.mdworks.dev/about/).
 
 ## Where the photos come from
 

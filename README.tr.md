@@ -23,11 +23,12 @@ Once tek kişinin projesi; kalitesini kaybetmeden herkesin arşivi olsun istiyor
 Arşiv, içindekiler kadar iyidir; o yüzden kurallar sıkı ve sıkı kalacak.
 
 1. **Önce eski fotoğraflar.** Şimdilik yalnızca eski fotoğraflar kabul ediliyor. Yeni fotoğraflar daha sonra, ayrı bir yerde toplanacak.
-2. **Yalnızca yerlerin dış görünüşü.** Sokak, yapı, meydan, manzara. İç mekân, belge ve portre yok.
+2. **Geçmişten manzara.** Sokak, yapı, meydan, şehir görünüşü. İç mekân, belge ve portre yok; başka kişilerin yüzü görünmez.
 3. **Yeri ve zamanı belli.** Haritadaki nokta ve yıl ya da en azından onyıl.
 4. **Nereden geldiğini söyle.** Kendi aile albümün, kendi taraman ya da bulduğun yerin bağlantısı. Kaynak fotoğrafın altında görünür; ilk paylaşanın emeği onda kalır.
 5. **Renklendirilmiş, yapay zekâyla "iyileştirilmiş" ya da filigranlı kopya yok.** O emek başkasının.
-6. **İstenince kaldırılır.** Fotoğraf seninse ve burada olmasına izin vermediysen bildir, kaldırılır.
+6. **Reklam yok.** Kendinin, işinin ya da bir başkasının tanıtımı değil.
+7. **İstenince kaldırılır.** Fotoğraf seninse ve burada olmasına izin vermediysen bildir, kaldırılır.
 
 ## Güven nasıl işler (planlanan)
 
@@ -35,12 +36,16 @@ Bugün her fotoğrafı proje sahibi onaylıyor. Proje büyüdükçe:
 
 - Yeni katkıcının fotoğrafları onaylanana kadar kuyrukta bekler.
 - Zamanla iyi kaydı olanlara daha fazla güvenilir, bazıları fotoğraf da onaylayabilir. Güven kazanılır, geri alınabilir ve her onay kayıt altındadır.
-- Herkes bir fotoğrafı beğenebilir ya da yanlış veya alakasız diye bildirebilir. Tek bir bildirim bir fotoğrafı asla gizlemez.
+- Herkes bir fotoğrafı yanlış ya da izinsiz eklenmiş diye bildirebilir. Tek bir bildirim bir fotoğrafı asla gizlemez.
 - Kuralları proje sahibi koyar, son söz onundur.
 
-## Emek ve destek
+## Sosyal ağ değil
 
-Her fotoğrafta onu kimin eklediği ve nereden geldiği yazar. Planlanan: katkıcıların bir profil sayfası olur; oraya kendi bağış bağlantılarını koyabilirler, para doğrudan onlara gider. Kripto yok, ücretli özellik yok.
+Beğeni, yorum, takip ya da arkadaş ekleme yok ve olmayacak. İnsanlar birbirlerinin fotoğraflarına bakar; ne hissettiği kendisine kalır. Her fotoğrafta onu kimin eklediği ve nereden geldiği yazar.
+
+## Reklam yok
+
+Once reklam almadan yaşamalı. Bir gün bir gelir gerekecek; o gelir reklamdan, kriptodan ya da ücretli özellikten gelmeyecek. Ayrıntı: [Hakkında](https://once.mdworks.dev/about/).
 
 ## Fotoğraflar nereden geliyor
 
